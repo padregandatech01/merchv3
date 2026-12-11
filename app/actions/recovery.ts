@@ -1,4 +1,5 @@
 "use server";
+import { minimumPasswordLength } from "@/lib/auth/password-policy";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -17,7 +18,7 @@ export async function resetPassword(_state:RecoveryState,f:FormData):Promise<Rec
  const password=f.get("password"),confirm=f.get("confirm");const jar=await cookies();
  const marker=jar.get(recoveryCookie)?.value;
  if(!marker || !marker.startsWith("session:"))return {error:"Request a new recovery link."};
- if(typeof password!=="string"||password.length<12||password.length>1024||password!==confirm)return {error:"Use at least 12 characters and matching passwords."};
+ if(typeof password!=="string"||password.length<minimumPasswordLength||password.length>1024||password!==confirm)return {error:`Use at least ${minimumPasswordLength} characters and matching passwords.`};
  try{
   const client=await createClient();const {data,error}=await client.auth.getUser();
   if(error||!data.user||!data.user.email_confirmed_at||data.user.is_anonymous)return {error:"Request a new recovery link."};

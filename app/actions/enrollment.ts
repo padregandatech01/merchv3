@@ -1,4 +1,5 @@
 "use server";
+import { minimumPasswordLength } from "@/lib/auth/password-policy";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -24,7 +25,7 @@ export async function beginEnrollment(_state: State, f: FormData): Promise<State
     const preflight = await client.rpc("enrollment_preflight",{p_email:email,p_code:code});
     if (preflight.error || preflight.data !== true) return {error:"This access code is unavailable. Contact the person who issued it."};
     if (intent === "register") {
-      if (password.length < 12) return {error:"Choose a password with at least 12 characters."};
+      if (password.length < minimumPasswordLength) return {error:`Choose a password with at least ${minimumPasswordLength} characters.`};
       const result = await client.auth.signUp({email,password,options:{emailRedirectTo:origin+"/auth/confirm"}});
       if (result.error) return {error:"Unable to send account confirmation. Try again or contact the administrator."};
       // A returned session can indicate that email confirmation is disabled. Do not enroll.
