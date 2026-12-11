@@ -2,6 +2,7 @@
 import { useActionState,useState } from "react";
 import { beginEnrollment,resolveEnrollment,type State } from "@/app/actions/enrollment";
 import { site,isRole } from "@/lib/site";
+import { selfRoles } from "@/lib/auth/enrollment-config";
 const initial:State={};
 export default function JoinForm(){
  const [state,action,pending]=useActionState(beginEnrollment,initial);
@@ -13,8 +14,8 @@ export default function JoinForm(){
  <input type="hidden" name="code" value={code}/>
  <label className="field-label" htmlFor="name">Display name</label><input className="field" id="name" name="name" maxLength={120} autoComplete="name" />
  {decision.error&&<p role="alert" className="text-sm text-red-700">{decision.error}</p>}
- <button className="primary-button w-full" name="decision" value="accept" disabled={resolving}>Accept</button>
- <button className="secondary-button w-full" name="decision" value="decline" disabled={resolving}>Decline</button>
+ <button className="primary-button w-full" name="decision" value="accept" disabled={resolving}>{selfRoles.includes(state.preview.role)?"Create account":"Accept invitation"}</button>
+ <button className="secondary-button w-full" name="decision" value="decline" disabled={resolving}>{selfRoles.includes(state.preview.role)?"Cancel":"Decline"}</button>
  </form>;
  return <form action={action} className="space-y-4" aria-busy={pending}>
  <div><label className="field-label" htmlFor="code">Access code</label><input className="field" id="code" name="code" value={code} onChange={e=>setCode(e.target.value)} required maxLength={64} autoComplete="off" spellCheck={false}/></div>
