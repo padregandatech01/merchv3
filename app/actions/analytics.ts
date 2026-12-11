@@ -32,7 +32,7 @@ export async function analyticsSetup(_state:SetupState,form:FormData):Promise<Se
  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end))return {error:"Choose completed calendar days."};
  const next=new Date(end+"T00:00:00Z");next.setUTCDate(next.getUTCDate()+1);
  const res=await c.rpc("merch_capture_period",{p_start:start,p_end_exclusive:next.toISOString().slice(0,10),p_key:key});
- if(res.error)return {error:"Choose completed days, up to three years and at most 10,000 events."};
+ if(res.error)return {error:res.error.message==="source evidence mismatch"?"Reporting period cannot be sealed: operational records and export evidence do not reconcile. Investigate the source discrepancy.":"Choose completed days, up to three years and at most 10,000 events."};
  revalidatePath("/account/business");return {notice:"Source revision captured. Send pending work in System connections."};
  }
  if(op==="policy"){
