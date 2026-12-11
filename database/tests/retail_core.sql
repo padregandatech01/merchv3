@@ -11,7 +11,7 @@ begin
  insert into loxada_merch.account(auth_id,role,display_name) values(su,'wholesale_supplier','North Pier Studio') returning id into s;
  insert into loxada_merch.sku(code,name) values('NP-PRINT-A4','North Pier A4 Art Print') returning id into sku;
  -- Authority fixture only, authenticated HQ issuance pending.
- insert into loxada_merch.authority_evidence values(authz,s,8000,'PHP',repeat('a',64),now()+interval '1 hour');
+ insert into loxada_merch.authority_evidence values(authz,s,sku,2,4000,8000,'PHP',repeat('a',64),now()+interval '1 hour');
  c:=loxada_merch.bind_commitment(a,authz,sku,2,4000);
  if loxada_merch.bind_commitment(a,authz,sku,2,4000)<>c then raise exception 'commitment replay'; end if;
  r:=loxada_merch.accept_receipt(a,c,'receipt-1',2);

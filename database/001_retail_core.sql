@@ -11,7 +11,7 @@ create table loxada_merch.sku (
  id uuid primary key default gen_random_uuid(), code text not null unique, name text not null check(length(trim(name))>0)
 );
 create table loxada_merch.authority_evidence (
- id uuid primary key, supplier_id uuid not null references loxada_merch.account(id), amount_minor bigint not null check(amount_minor>0),
+ id uuid primary key, supplier_id uuid not null references loxada_merch.account(id), sku_id uuid not null references loxada_merch.sku(id), quantity bigint not null check(quantity>0), unit_cost_minor bigint not null check(unit_cost_minor>0), amount_minor bigint not null check(amount_minor=quantity*unit_cost_minor),
  currency text not null check(currency='PHP'), evidence_hash text not null check(evidence_hash ~ '^[0-9a-f]{64}$'),
  expires_at timestamptz not null
 );
@@ -122,7 +122,7 @@ begin
   if (c.sku_id,c.quantity,c.unit_cost_minor) is distinct from (p_sku,p_quantity,p_cost) then raise exception 'authority reused with different terms'; end if;
   return c.id;
  end if;
- if a.expires_at<=clock_timestamp() or p_quantity<=0 or p_cost<=0 or p_quantity*p_cost<>a.amount_minor then raise exception 'authority scope invalid'; end if;
+ if a.expires_at<=clock_timestamp() or p_quantity<=0 or p_cost<=0 or p_quantity*p_cost<>a.amount_minor or (p_sku,p_quantity,p_cost) is distinct from (a.sku_id,a.quantity,a.unit_cost_minor) then raise exception 'authority scope invalid'; end if;
  perform 1 from loxada_merch.account where id=a.supplier_id and active and role in ('wholesale_supplier','commission_supplier') for update;
  if not found then raise exception 'supplier not eligible'; end if;
  insert into loxada_merch.supplier_commitment(supplier_id,sku_id,authority_id,quantity,unit_cost_minor) values(a.supplier_id,p_sku,p_authority,p_quantity,p_cost) returning id into result;
@@ -150,6 +150,7 @@ language plpgsql security invoker set search_path = pg_catalog,loxada_merch as $
 declare q loxada_merch.quote%rowtype; o loxada_merch.offer%rowtype; existing loxada_merch.customer_order%rowtype; result uuid; line_id uuid; net bigint;
 begin
  perform loxada_merch.require_actor(p_actor,'buyer');
+ if p_key is null or length(trim(p_key))=0 or length(p_key)>128 then raise exception 'invalid operation key'; end if;
  select * into existing from loxada_merch.customer_order where buyer_id=p_actor and operation_key=p_key;
  if found then
   if existing.quote_id<>p_quote then raise exception 'checkout key conflict'; end if;
