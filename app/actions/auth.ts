@@ -43,6 +43,8 @@ export async function signOut() {
   try {
     const client = await createClient();
     await client.auth.signOut({ scope: "local" });
+  } catch {
+    // Even during provider failure, remove this browser session. Remote revocation is not guaranteed.
   } finally {
     await clearLocalSession();
   }
