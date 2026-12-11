@@ -12,7 +12,13 @@ begin
  insert into loxada_merch.sku_rights(id,sku_id,rights_holder,evidence_ref,covered_version,territory,distribution,manufacture,promotion,restrictions,valid_from,valid_to,reviewed_by) values(gen_random_uuid(),sku2,'Rollback fixture only','Rollback-only rights evidence','Test version','PH',true,true,true,'Test only',clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',(select id from loxada_merch.account where role='administrator' limit 1));
  insert into loxada_merch.stock(sku_id,on_hand) values(sku2,1);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
+ -- SQL-only reviewed media fixture; rolled back; not a real upload or storage-byte assertion.
+ insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at)
+ select mid,sku,sku::text||'/'||mid::text||'.png','SQL fixture','image/png','Rollback-only media readiness fixture',(select id from loxada_merch.account where role='administrator' limit 1),clock_timestamp() from (select gen_random_uuid() mid) f;
  offer:=public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',12500));
+ -- SQL-only reviewed media fixture; rolled back; not a real upload or storage-byte assertion.
+ insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at)
+ select mid,sku2,sku2::text||'/'||mid::text||'.png','SQL fixture','image/png','Rollback-only media readiness fixture',(select id from loxada_merch.account where role='administrator' limit 1),clock_timestamp() from (select gen_random_uuid() mid) f;
  offer2:=public.merch_command('publish_offer',jsonb_build_object('id',sku2,'cost',20000));
  perform public.merch_checkout_command('set_shipping','{"postal_code":"4023","cost":5000}');
  perform public.merch_checkout_command('configure_checkout','{"enabled":true,"reservation_minutes":15,"quote_minutes":10}');
