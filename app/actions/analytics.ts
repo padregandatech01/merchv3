@@ -8,7 +8,7 @@ export type Report={analysis?:string;revision_id?:string;captured_at?:string;lim
 export type AnalyticsState={report?:Report;error?:string};
 export async function analyze(_state:AnalyticsState,form:FormData):Promise<AnalyticsState>{
  const query:Record<string,string|number>={};
- for(const key of ["analysis","measure","row","column","start","end","sku","customer","rank","revision_id","quote_id"]){const v=form.get(key);if(typeof v==="string")query[key]=v.trim();}
+ for(const key of ["analysis","measure","row","column","start","end","sku","customer","supplier","rank","revision_id","quote_id"]){const v=form.get(key);if(typeof v==="string")query[key]=v.trim();}
  query.n=Number(form.get("n")??10);
  try{
  const c=await createClient();const {data,error}=await c.auth.getUser();
@@ -33,7 +33,7 @@ export async function analyticsSetup(_state:SetupState,form:FormData):Promise<Se
  const next=new Date(end+"T00:00:00Z");next.setUTCDate(next.getUTCDate()+1);
  const res=await c.rpc("merch_capture_period",{p_start:start,p_end_exclusive:next.toISOString().slice(0,10),p_key:key});
  if(res.error)return {error:res.error.message==="source evidence mismatch"?"Reporting period cannot be sealed: operational records and export evidence do not reconcile. Investigate the source discrepancy.":"Choose completed days, up to three years and at most 10,000 events."};
- revalidatePath("/account/business");return {notice:"Source revision captured. Send pending work in System connections."};
+ revalidatePath("/account/business");return {notice:"Source revision captured. Scheduled transfer and reconciliation are pending."};
  }
  if(op==="policy"){
  const units=Number(form.get("safety"));if(!Number.isSafeInteger(units)||units<0||units>1000000)return {error:"Enter a valid safety-stock quantity."};
