@@ -6,6 +6,7 @@ import {redirect} from "next/navigation";
 import {getCurrentAccount} from "@/lib/auth/account";
 import {createClient} from "@/lib/supabase/server";
 import CatalogFilters from "@/app/components/catalog-filters";
+import WarehouseAnalytics from "@/app/components/warehouse-analytics";
 import Business from "@/app/components/business-workspace";
 export const dynamic="force-dynamic";
 type Row={id:string;name:string;[key:string]:unknown};
@@ -20,6 +21,7 @@ async function BusinessContent({role,section,params}:{role:string;section:string
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const valid=(v:unknown):v is string=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v);
  const period={start:valid(params.start)?params.start:today.slice(0,7)+"-01",end:valid(params.end)?params.end:today};
+ if(admin&&section==="summary")return <WarehouseAnalytics start={period.start} end={period.end}/>;
  const client=await createClient(true);
  if(section==="queue"){
   const {data,error}=await client.rpc("merch_work_queue");
