@@ -27,9 +27,11 @@ begin
  if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=2 and reserved=2 and allocated=0) then raise exception 'stock reservation';end if;
  if (select count(*) from loxada_merch.order_line where order_id=o)<>2 or (select count(*) from loxada_merch.stock_claim where order_id=o and state='reserved')<>2 or (select count(*) from loxada_merch.obligation where order_id=o)<>3 then raise exception 'order cardinality';end if;
  if jsonb_array_length(public.merch_checkout_view()->'cart')<>0 then raise exception 'cart not cleared';end if;
+ if not exists(select 1 from loxada_merch.payment_operation where order_id=o and requested_minor=50000 and state='requested' and money_event_id is null) then raise exception 'payment intent not atomic';end if;
  m:=public.merch_checkout_command('classroom_payment',jsonb_build_object('id',o));
  if public.merch_checkout_command('classroom_payment',jsonb_build_object('id',o))<>m then raise exception 'payment replay';end if;
  if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=2 and reserved=0 and allocated=2) then raise exception 'stock allocation';end if;
+ if not exists(select 1 from loxada_merch.payment_operation where order_id=o and state='confirmed' and money_event_id=m) or (select count(*) from loxada_merch.payment_attempt pa join loxada_merch.payment_operation po on po.id=pa.operation_id where po.order_id=o)<>1 then raise exception 'sandbox confirmation/replay';end if;
  if (select sum(amount_minor) from loxada_merch.money_allocation where event_id=m)<>50000 then raise exception 'allocation mismatch';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
  perform public.merch_command('dispatch',jsonb_build_object('id',o,'evidence','rollback-only carrier reference'));
