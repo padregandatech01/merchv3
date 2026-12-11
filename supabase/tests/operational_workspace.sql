@@ -1,19 +1,26 @@
 begin;
 do $$
-declare a record; supplier record; other_supplier record; buyer record; sku uuid; q uuid:=gen_random_uuid(); intent uuid; args jsonb; denied boolean;
+declare a record; supplier record; other_supplier record; buyer record; sku uuid; req uuid:=gen_random_uuid(); q uuid:=gen_random_uuid(); intent uuid; args jsonb; denied boolean;
 begin
  select ac.auth_id,ss.id sid into strict a from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='administrator';
- select ac.auth_id,ss.id sid into strict supplier from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='wholesale_supplier';
- select ac.auth_id,ss.id sid into strict other_supplier from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='commission_supplier';
+ select ac.id,ac.auth_id,ss.id sid into strict supplier from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='wholesale_supplier';
+ select ac.id,ac.auth_id,ss.id sid into strict other_supplier from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='commission_supplier';
  select ac.auth_id,ss.id sid into strict buyer from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='buyer';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
  sku:=public.merch_command('create_sku',jsonb_build_object('code','rollback-'||gen_random_uuid(),'name','North Pier Art Print','category','Art prints','rights','rollback-only source reference'));
+ perform public.merch_command('review_supplier',jsonb_build_object('id',supplier.id,'enabled',true,'evidence','rollback-only review fixture'));
+ perform public.merch_command('review_supplier',jsonb_build_object('id',other_supplier.id,'enabled',true,'evidence','rollback-only review fixture'));
+ perform public.merch_command('create_supply_request',jsonb_build_object('id',supplier.id,'key',req,'sku',sku,'quantity',12,'terms','Original art print specification','required_by',current_date+30));
  perform set_config('request.jwt.claims',jsonb_build_object('sub',supplier.auth_id,'session_id',supplier.sid,'role','authenticated')::text,true);
- args:=jsonb_build_object('key',q,'sku',sku,'quantity',12,'cost',10000,'terms','12 finished art prints','valid_until',now()+interval '7 days');
+ args:=jsonb_build_object('key',q,'id',req,'quantity',12,'cost',10000,'terms','12 finished art prints; freight included','lead_days',7,'pack_size',1,'rights_terms','original artwork scope fixture','valid_until',now()+interval '7 days');
  if public.merch_command('submit_quote',args)<>q or public.merch_command('submit_quote',args)<>q then raise exception 'quote replay failed';end if;
  if not exists(select 1 from jsonb_array_elements(public.merch_workspace('quotes')) x where x->>'id'=q::text) then raise exception 'supplier quote absent';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',other_supplier.auth_id,'session_id',other_supplier.sid,'role','authenticated')::text,true);
- if exists(select 1 from jsonb_array_elements(public.merch_workspace('quotes')) x where x->>'id'=q::text) then raise exception 'supplier isolation failed';end if;
+ if exists(select 1 from jsonb_array_elements(public.merch_workspace('quotes')) x where x->>'id'=q::text) or exists(select 1 from jsonb_array_elements(public.merch_workspace('requests')) x where x->>'id'=req::text) then raise exception 'supplier isolation failed';end if;
+ denied:=false;begin perform public.merch_workspace('catalog');exception when insufficient_privilege then denied:=true;end;
+ if not denied then raise exception 'internal catalog leaked to supplier';end if;
+ denied:=false;begin perform public.merch_command('submit_quote',args||jsonb_build_object('key',gen_random_uuid()));exception when no_data_found then denied:=true;end;
+ if not denied then raise exception 'supplier quoted another relationship request';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',buyer.auth_id,'session_id',buyer.sid,'role','authenticated')::text,true);
  denied:=false;begin perform public.merch_command('request_quote',jsonb_build_object('id',q));exception when insufficient_privilege then denied:=true;end;
  if not denied then raise exception 'buyer privilege escalation';end if;
@@ -22,9 +29,11 @@ begin
  intent:=public.merch_command('request_quote',jsonb_build_object('id',q));
  if public.merch_command('request_quote',jsonb_build_object('id',q))<>intent then raise exception 'request replay failed';end if;
  if not exists(select 1 from loxada_merch.procurement_intent where id=intent and state='requested' and amount_minor=120000) then raise exception 'intent mismatch';end if;
+ denied:=false;begin perform public.merch_command('bind_intent',jsonb_build_object('id',intent));exception when raise_exception then denied:=true;end;
+ if not denied then raise exception 'binding before mutual acceptance';end if;
  if not exists(select 1 from loxada_link.job j where j.operation='authority.intent' and j.payload->>'intent_id'=intent::text) then raise exception 'outbox job absent';end if;
  denied:=false;begin perform public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',25000));exception when others then denied:=true;end;
  if not denied then raise exception 'unreceived stock published';end if;
 end $$;
-select 'passed: scoped quote, replay, buyer denial, supplier isolation, durable HQ job, stock gating' result;
+select 'passed: eligibility, scoped supply request, quote replay, supplier isolation, buyer denial, binding gate, HQ job, stock gating' result;
 rollback;
