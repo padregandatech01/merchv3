@@ -7,7 +7,7 @@ export async function businessCommand(_previous:BusinessState, form:FormData):Pr
  const action=form.get("operation");
  if(typeof action!=="string")return {error:"Invalid action."};
  const payload:Record<string,string>={};
- for(const name of ["id","key","sku","quantity","cost","terms","valid_until","evidence","code","name","category","description","rights"]){
+ for(const name of ["id","key","sku","quantity","cost","terms","valid_until","evidence","code","name","category","description","rights","postal_code","recipient","address","enabled"]){
   const value=form.get(name);if(typeof value==="string")payload[name]=value.trim();
  }
  if(payload.cost){const match=/^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(payload.cost);if(!match)return {error:"Enter a valid peso amount."};payload.cost=String(Number(match[1])*100+Number((match[2]??"").padEnd(2,"0")));}
@@ -16,9 +16,10 @@ export async function businessCommand(_previous:BusinessState, form:FormData):Pr
   const client=await createClient();
   const {data,error}=await client.auth.getUser();
   if(error||!data.user||data.user.is_anonymous||!data.user.email_confirmed_at||!await readCurrentAccount(client))return {error:"Sign in again."};
-  const result=await client.rpc("merch_command",{p_action:action,p_data:payload});
+  const checkout=["configure_checkout","set_shipping","disable_shipping","prepare_quote","place_order","classroom_payment","cancel_unpaid"].includes(action);
+  const result=action==="expire_unpaid"?await client.rpc("merch_expire_unpaid"):await client.rpc(checkout?"merch_checkout_command":"merch_command",{p_action:action,p_data:payload});
   if(result.error)return {error:result.error.code==="42501"?"Access denied.":"This action could not be completed. Check the current record and your inputs."};
   revalidatePath("/account/business","layout");
-  return {notice:"Saved."};
+  return {notice:action==="expire_unpaid"?String(result.data)+" expired reservations released.":"Saved."};
  }catch{return {error:"Unable to save. Try again."};}
 }
