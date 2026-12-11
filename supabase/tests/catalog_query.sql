@@ -6,6 +6,7 @@ begin
  -- Catalog-only rollback fixtures; no persistent inventory or sale.
  for i in 1..205 loop
  with pp as (insert into loxada_merch.product(name,category,description,created_by) values('Catalog fixture '||lpad(i::text,3,'0'),case when i=205 then 'Target category' else 'Common category' end,case when i=205 then 'Distinct target phrase' else 'Other entry' end,(select id from loxada_merch.account where role='administrator' limit 1)) returning id) insert into loxada_merch.sku(product_id,variant_label,code,name,category,description,rights_reference) select id,'Standard','rollback-'||gen_random_uuid(),'Catalog fixture '||lpad(i::text,3,'0'),case when i=205 then 'Target category' else 'Common category' end,case when i=205 then 'Distinct target phrase' else 'Other entry' end,'rollback fixture' from pp returning id into s;
+ insert into loxada_merch.sku_rights(id,sku_id,rights_holder,evidence_ref,covered_version,territory,distribution,manufacture,promotion,restrictions,valid_from,valid_to,reviewed_by) values(gen_random_uuid(),s,'Rollback fixture only','Rollback-only rights evidence','Test version','PH',true,true,true,'Test only',clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',(select id from loxada_merch.account where role='administrator' limit 1));
  insert into loxada_merch.stock(sku_id,on_hand) values(s,1);
  insert into loxada_merch.offer(sku_id,unit_minor,currency,effective_from) values(s,case when i=205 then 25000 else 10000 end,'PHP',clock_timestamp()-interval '1 second');
  end loop;

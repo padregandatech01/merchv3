@@ -7,7 +7,9 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',admin.auth_id,'session_id',admin.sid,'role','authenticated')::text,true);
  pid:=public.merch_command('create_product',jsonb_build_object('name','Original shirt','category','Clothing','franchise','Original universe'));
  s1:=public.merch_command('create_sku',jsonb_build_object('id',pid,'code','rollback-'||gen_random_uuid(),'variant_label','Small black','size_label','S','rights','fixture'));
+ insert into loxada_merch.sku_rights(id,sku_id,rights_holder,evidence_ref,covered_version,territory,distribution,manufacture,promotion,restrictions,valid_from,valid_to,reviewed_by) values(gen_random_uuid(),s1,'Rollback fixture only','Rollback-only rights evidence','Test version','PH',true,true,true,'Test only',clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',(select id from loxada_merch.account where role='administrator' limit 1));
  s2:=public.merch_command('create_sku',jsonb_build_object('id',pid,'code','rollback-'||gen_random_uuid(),'variant_label','Medium black','size_label','M','rights','fixture'));
+ insert into loxada_merch.sku_rights(id,sku_id,rights_holder,evidence_ref,covered_version,territory,distribution,manufacture,promotion,restrictions,valid_from,valid_to,reviewed_by) values(gen_random_uuid(),s2,'Rollback fixture only','Rollback-only rights evidence','Test version','PH',true,true,true,'Test only',clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',(select id from loxada_merch.account where role='administrator' limit 1));
  insert into loxada_merch.stock(sku_id,on_hand) values(s1,2),(s2,2);
  perform public.merch_command('publish_offer',jsonb_build_object('id',s1,'cost',10000));
  perform public.merch_command('publish_offer',jsonb_build_object('id',s2,'cost',20000));
