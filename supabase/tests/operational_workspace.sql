@@ -13,7 +13,7 @@ begin
  perform public.merch_command('review_supplier',jsonb_build_object('id',other_supplier.id,'enabled',true,'evidence','rollback-only review fixture'));
  perform public.merch_command('create_supply_request',jsonb_build_object('id',supplier.id,'key',req,'sku',sku,'quantity',12,'terms','Original art print specification','required_by',current_date+30));
  perform set_config('request.jwt.claims',jsonb_build_object('sub',supplier.auth_id,'session_id',supplier.sid,'role','authenticated')::text,true);
- args:=jsonb_build_object('key',q,'id',req,'quantity',12,'cost',10000,'terms','12 finished art prints; freight included','lead_days',7,'pack_size',1,'rights_terms','original artwork scope fixture','valid_until',now()+interval '7 days');
+ args:=jsonb_build_object('key',q,'id',req,'quantity',12,'cost',10000,'terms','12 finished art prints; freight included','lead_days',7,'pack_size',1,'payment_due_days',15,'rights_terms','original artwork scope fixture','valid_until',now()+interval '7 days');
  if public.merch_command('submit_quote',args)<>q or public.merch_command('submit_quote',args)<>q then raise exception 'quote replay failed';end if;
  if not exists(select 1 from jsonb_array_elements(public.merch_workspace('quotes')) x where x->>'id'=q::text) then raise exception 'supplier quote absent';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',other_supplier.auth_id,'session_id',other_supplier.sid,'role','authenticated')::text,true);

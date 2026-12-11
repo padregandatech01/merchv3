@@ -41,6 +41,7 @@ begin
  if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=0 and reserved=0 and allocated=0) then raise exception 'stock not conserved';end if;
  if not exists(select 1 from loxada_merch.stock where sku_id=sku2 and on_hand=0 and reserved=0 and allocated=0) then raise exception 'second SKU not conserved';end if;
  if (select count(*) from loxada_merch.shipment_line sl join loxada_merch.shipment s on s.id=sl.shipment_id where s.order_id=o)<>2 then raise exception 'shipment line grain';end if;
+ if (select count(*) from loxada_merch.outbox e where e.event_type='stock.movement.recorded' and e.payload->>'sku_id' in (sku::text,sku2::text) and e.payload->>'movement_kind'='dispatch')<>2 then raise exception 'stock outbox grain';end if;
  if (select count(*) from loxada_merch.money_allocation where event_id=m)<>3 then raise exception 'allocation grain';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
  if not exists(select 1 from jsonb_array_elements(public.merch_workspace('orders')) x where x->>'id'=o::text and x->>'state'='delivered' and jsonb_array_length(x->'lines')=2) then raise exception 'buyer delivery not visible';end if;
