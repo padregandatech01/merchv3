@@ -1,0 +1,30 @@
+begin;
+do $$
+declare a record; b record; sku uuid; offer uuid; q uuid:=gen_random_uuid(); o uuid; m uuid; cs uuid:=gen_random_uuid(); blocked boolean:=false;line_key uuid;ret uuid:=gen_random_uuid();proposal uuid:=gen_random_uuid();
+begin
+ select ac.auth_id,ss.id sid into strict a from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='administrator';
+ select ac.auth_id,ss.id sid into strict b from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='buyer';
+ -- Rollback-only stock fixture, not a real receipt or supplier commitment.
+ with pp as (insert into loxada_merch.product(name,category,description,created_by) values('Original art print','Art prints',null,(select id from loxada_merch.account where role='administrator' limit 1)) returning id) insert into loxada_merch.sku(product_id,variant_label,code,name,category,description,rights_reference) select id,'Standard','rollback-'||gen_random_uuid(),'Original art print','Art prints',null,'test fixture' from pp returning id into sku;
+ insert into loxada_merch.sku_rights(id,sku_id,rights_holder,evidence_ref,covered_version,territory,distribution,manufacture,promotion,restrictions,valid_from,valid_to,reviewed_by) values(gen_random_uuid(),sku,'Rollback fixture only','Rollback-only rights evidence','Test version','PH',true,true,true,'Test only',clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',(select id from loxada_merch.account where role='administrator' limit 1));
+ insert into loxada_merch.stock(sku_id,on_hand) values(sku,2);
+ insert into loxada_merch.inventory_cost_pool(sku_id,quantity,value_minor) values(sku,2,16000);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
+ offer:=public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',12500));
+ perform public.merch_checkout_command('set_shipping','{"postal_code":"4023","cost":5000}');
+ perform public.merch_checkout_command('configure_checkout','{"enabled":true,"reservation_minutes":15,"quote_minutes":10}');
+ if public.merch_checkout_view()->>'enabled'<>'true' then raise exception 'configuration missing';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ perform public.merch_checkout_command('prepare_quote',jsonb_build_object('key',q,'id',offer,'quantity',2,'postal_code','4023','recipient','Classroom buyer','address','Classroom address fixture'));
+ if not exists(select 1 from jsonb_array_elements(public.merch_checkout_view()->'quotes') x where x->>'id'=q::text and x->>'total_minor'='30000') then raise exception 'quote total incorrect';end if;
+ o:=public.merch_checkout_command('place_order',jsonb_build_object('id',q));
+ if public.merch_checkout_command('place_order',jsonb_build_object('id',q))<>o then raise exception 'checkout replay';end if;
+ if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=2 and reserved=2 and allocated=0) then raise exception 'stock reservation';end if;
+ update loxada_merch.customer_order set expires_at=clock_timestamp()-interval '1 minute' where id=o;
+ if loxada_merch.run_local_recovery()->>'expired'<>'1' then raise exception 'expiry not recovered';end if;
+ if not exists(select 1 from loxada_merch.customer_order where id=o and state='expired') or not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=2 and allocated=0 and reserved=0) then raise exception 'expired stock not conserved';end if;
+ if loxada_merch.run_local_recovery()->>'expired'<>'0' then raise exception 'expiry replay';end if;
+ if exists(select 1 from loxada_merch.outbox e where not exists(select 1 from loxada_link.job j where j.peer='hq-v3-classroom' and j.operation='warehouse.event' and j.effect_key=e.event_id::text)) then raise exception 'outbox missing job';end if;
+end $$;
+select 'passed: bounded local expiry, reservation conservation, repeat safe and queued source evidence' result;
+rollback;

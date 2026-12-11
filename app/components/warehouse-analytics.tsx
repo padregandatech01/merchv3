@@ -1,7 +1,7 @@
 "use client";
 import {useActionState,useState,useEffect} from "react";
 import {analyze,analyticsSetup,type AnalyticsState,type SetupState} from "@/app/actions/analytics";
-const measures={fulfilled_minor:"Fulfilled item value",fulfilled_units:"Delivered units",fulfilled_orders:"Distinct delivered orders",fulfilled_buyers:"Distinct buyers",accepted_minor:"Accepted item value",cash_collected:"Confirmed charges",cash_refunded:"Confirmed refunds",cash_net:"Net customer cash",stock_returned:"Restocked returns",stock_net:"Net stock movement",stock_received:"Accepted stock receipts",stock_dispatched:"Dispatched stock",delivered_cost:"Delivered acquisition cost",returned_cost:"Restored acquisition cost",net_acquisition_cost:"Net acquisition cost"};
+const measures={fulfilled_minor:"Fulfilled item value",fulfilled_units:"Delivered units",fulfilled_orders:"Distinct delivered orders",fulfilled_buyers:"Distinct buyers",accepted_minor:"Accepted item value",cash_collected:"Confirmed charges",cash_refunded:"Confirmed item refunds",shipping_refunded:"Confirmed shipping refunds",cash_net:"Net customer cash",stock_returned:"Restocked returns",stock_net:"Net stock movement",stock_received:"Accepted stock receipts",stock_dispatched:"Dispatched stock",delivered_cost:"Delivered acquisition cost",returned_cost:"Restored acquisition cost",net_acquisition_cost:"Net acquisition cost"};
 const axes={none:"Total",day:"Day",month:"Month",quarter:"Quarter",year:"Year",sku:"SKU",customer:"Customer"};
 const modes={descriptive:"Descriptive",diagnostic:"Diagnostic",predictive:"Predictive",prescriptive:"Prescriptive"};
 type Inputs={skus:{id:string;name:string;code:string;safety_units:number|null;policy_evidence:string|null}[];quotes:{id:string;sku_id:string;supplier:string;quantity:number;unit_cost_minor:number;lead_days:number;pack_size:number;valid_until:string}[];revisions:{id:string;period_start:string;period_end:string;captured_at:string;event_count:string;reconciled_at:string|null;transport_state:string}[]};
@@ -13,7 +13,7 @@ export default function WarehouseAnalytics({start,end,inputs}:{start:string;end:
  const [mode,setMode]=useState<keyof typeof modes>("descriptive"),[sku,setSku]=useState(""),[revision,setRevision]=useState(""),[from,setFrom]=useState(start),[through,setThrough]=useState(end),[captureKey,setCaptureKey]=useState("");
  useEffect(()=>{setCaptureKey(crypto.randomUUID());},[capture.notice]);
  const report=state.report,cells=report?.cells??[],columns=[...new Set(cells.map(c=>c.column))],rows=[...new Set(cells.map(c=>c.row))];const values=new Map(cells.map(c=>[JSON.stringify([c.row,c.column]),c]));
- const monetary=report&&["fulfilled_minor","accepted_minor","cash_collected","cash_refunded","cash_net","delivered_cost","returned_cost","net_acquisition_cost"].includes(report.measure);
+ const monetary=report&&["fulfilled_minor","accepted_minor","cash_collected","cash_refunded","shipping_refunded","cash_net","delivered_cost","returned_cost","net_acquisition_cost"].includes(report.measure);
  const format=(v:string)=>monetary?peso(v):new Intl.NumberFormat("en-PH",{maximumFractionDigits:2}).format(Number(v));
  const selected=inputs.skus.find(s=>s.id===sku),quotes=inputs.quotes.filter(q=>q.sku_id===sku);
  function chooseRevision(id:string){setRevision(id);const v=inputs.revisions.find(r=>r.id===id);if(v){setFrom(v.period_start);setThrough(dayBefore(v.period_end));}}
