@@ -1,0 +1,1 @@
+revoke usage on schema net from public,anon,authenticated,service_role; revoke all on all tables in schema net from public,anon,authenticated,service_role; revoke all on all sequences in schema net from public,anon,authenticated,service_role; revoke all on all functions in schema net from public,anon,authenticated,service_role;
