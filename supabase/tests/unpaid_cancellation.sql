@@ -2,6 +2,8 @@ begin;
 do $$
 declare a record; b record; sku uuid; offer uuid; sku2 uuid; offer2 uuid; q uuid:=gen_random_uuid(); o uuid; m uuid;
 begin
+ -- Rollback-only validated customer terms fixture; no commercial policy created.
+ perform loxada_link.receive_customer_terms('hq-v3-classroom',p||jsonb_build_object('terms_hash',encode(sha256(convert_to(p::text,'UTF8')),'hex'))) from (select jsonb_build_object('terms_id',gen_random_uuid(),'revision',1,'sections',jsonb_build_object('cancellation','Rollback cancellation','returns','Rollback returns','replacements','Rollback replacements','refunds','Rollback refunds','delivery','Rollback delivery','warranty','Rollback warranty'),'routine_cancel_window',null,'sales_allowed',true) p) fixture;
  select ac.auth_id,ss.id sid into strict a from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='administrator';
  select ac.auth_id,ss.id sid into strict b from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='buyer';
  -- Rollback-only stock fixture, not a real receipt or supplier commitment.
@@ -30,8 +32,8 @@ begin
  perform public.merch_cart_command('quote_cart',jsonb_build_object('key',q,'postal_code','4023','recipient','Classroom buyer','address','Classroom address fixture'));
  if exists(select 1 from loxada_merch.stock where sku_id in(sku,sku2) and reserved<>0) then raise exception 'quote reserved stock';end if;
  if not exists(select 1 from jsonb_array_elements(public.merch_checkout_view()->'quotes') x where x->>'id'=q::text and x->>'total_minor'='50000') then raise exception 'quote total incorrect';end if;
- o:=public.merch_checkout_command('place_order',jsonb_build_object('id',q));
- if public.merch_checkout_command('place_order',jsonb_build_object('id',q))<>o then raise exception 'checkout replay';end if;
+ o:=public.merch_checkout_command('place_order',jsonb_build_object('id',q,'terms_id',loxada_merch.current_customer_terms()));
+ if public.merch_checkout_command('place_order',jsonb_build_object('id',q,'terms_id',loxada_merch.current_customer_terms()))<>o then raise exception 'checkout replay';end if;
  if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=2 and reserved=2 and allocated=0) then raise exception 'stock reservation';end if;
  if (select count(*) from loxada_merch.order_line where order_id=o)<>2 or (select count(*) from loxada_merch.stock_claim where order_id=o and state='reserved')<>2 or (select count(*) from loxada_merch.obligation where order_id=o)<>3 then raise exception 'order cardinality';end if;
  if jsonb_array_length(public.merch_checkout_view()->'cart')<>0 then raise exception 'cart not cleared';end if;

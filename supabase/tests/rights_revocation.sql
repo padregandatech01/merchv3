@@ -2,6 +2,8 @@ begin;
 do $$
 declare adm record;b record;pid uuid;sku uuid;offer uuid;rid uuid:=gen_random_uuid();q uuid:=gen_random_uuid();blocked boolean:=false;
 begin
+ -- Rollback-only validated customer terms fixture; no commercial policy created.
+ perform loxada_link.receive_customer_terms('hq-v3-classroom',p||jsonb_build_object('terms_hash',encode(sha256(convert_to(p::text,'UTF8')),'hex'))) from (select jsonb_build_object('terms_id',gen_random_uuid(),'revision',1,'sections',jsonb_build_object('cancellation','Rollback cancellation','returns','Rollback returns','replacements','Rollback replacements','refunds','Rollback refunds','delivery','Rollback delivery','warranty','Rollback warranty'),'routine_cancel_window',null,'sales_allowed',true) p) fixture;
  select ac.id,ac.auth_id,ss.id sid into strict adm from loxada_merch.account ac join lateral(select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='administrator';
  select ac.auth_id,ss.id sid into strict b from loxada_merch.account ac join lateral(select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='buyer';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',adm.auth_id,'session_id',adm.sid,'role','authenticated')::text,true);
@@ -25,7 +27,7 @@ begin
  perform public.merch_rights_command('revoke_rights',jsonb_build_object('id',rid,'evidence','Rollback revocation'));
  perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
  if exists(select 1 from jsonb_array_elements(public.merch_catalog_v2('Rollback original item')->'rows') x where x->>'id'=sku::text) then raise exception 'revoked SKU visible';end if;
- blocked:=false;begin perform public.merch_checkout_command('place_order',jsonb_build_object('id',q));exception when raise_exception then blocked:=true;end;
+ blocked:=false;begin perform public.merch_checkout_command('place_order',jsonb_build_object('id',q,'terms_id',loxada_merch.current_customer_terms()));exception when raise_exception then blocked:=true;end;
  if not blocked or exists(select 1 from loxada_merch.customer_order where quote_id=q) or exists(select 1 from loxada_merch.stock where sku_id=sku and reserved<>0) then raise exception 'revoked quote accepted';end if;
 end$$;
 select 'passed: reference alone rejected, reviewed scope enables offer, revoke hides catalog and rejects existing quote' result;
