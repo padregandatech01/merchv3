@@ -1,0 +1,37 @@
+begin;
+do $$
+declare mu uuid:=gen_random_uuid(); ms uuid:=gen_random_uuid(); u uuid:=gen_random_uuid(); us uuid:=gen_random_uuid(); mid uuid; i jsonb; second jsonb;
+begin
+ insert into auth.users(id,aud,role,email,email_confirmed_at) values(mu,'authenticated','authenticated','staff-'||mu||'@example.invalid',now()),(u,'authenticated','authenticated','recipient-'||u||'@example.invalid',null);
+ insert into auth.sessions(id,user_id,created_at) values(ms,mu,clock_timestamp()),(us,u,clock_timestamp());
+ mid:=loxada_enrollment.bootstrap_staff(mu,'administrator','Authorized Staff');
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',mu,'session_id',ms,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ i:=public.enrollment_issue('recipient-'||u||'@example.invalid','buyer','First');
+ second:=public.enrollment_issue('recipient-'||u||'@example.invalid','buyer','Replacement');
+ if public.enrollment_preflight('recipient-'||u||'@example.invalid',i->>'code') then raise exception 'replacement failed'; end if;
+ begin perform loxada_enrollment.operator_set_staff_access(mid,false); raise exception 'staff operator exposed' using errcode='ZX001'; exception when insufficient_privilege then null; end;
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',us,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ begin perform public.enrollment_resolve(second->>'code',true,'Participant'); raise exception 'unconfirmed accepted' using errcode='ZX001'; exception when insufficient_privilege then null; end;
+ execute 'reset role';
+ update auth.users set email_confirmed_at=now() where id=u;
+ update loxada_enrollment.invitation set issued_at=now()-interval '2 days',expires_at=now()-interval '1 day' where id=(second->>'id')::uuid;
+ execute 'set local role authenticated';
+ if public.enrollment_preflight('recipient-'||u||'@example.invalid',second->>'code') then raise exception 'expired preflight'; end if;
+ begin perform public.enrollment_resolve(second->>'code',true,'Participant'); raise exception 'expired accepted' using errcode='ZX001'; exception when insufficient_privilege then null; end;
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',mu,'session_id',ms,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ i:=public.enrollment_issue('recipient-'||u||'@example.invalid','buyer','Current');
+ execute 'reset role';
+ if not loxada_enrollment.operator_set_staff_access(mid,false) then raise exception 'staff restrict failed'; end if;
+ if public.enrollment_preflight('recipient-'||u||'@example.invalid',i->>'code') then raise exception 'staff restriction did not revoke invite'; end if;
+ if not loxada_enrollment.operator_set_staff_access(mid,true) then raise exception 'staff restore failed'; end if;
+ execute 'set local role authenticated';
+ if exists(select 1 from public.account_access) then raise exception 'staff stale session accepted'; end if;
+ execute 'reset role';
+end $$;
+select 'ME' as system,'passed' as result;
+rollback;
