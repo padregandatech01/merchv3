@@ -1,0 +1,23 @@
+begin;
+do $$
+declare b record;s uuid;i integer;page jsonb;cursor jsonb;first_id text;
+begin
+ select ac.auth_id,ss.id sid into strict b from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='buyer';
+ -- Catalog-only rollback fixtures; no persistent inventory or sale.
+ for i in 1..205 loop
+ insert into loxada_merch.sku(code,name,category,description,rights_reference) values('rollback-'||gen_random_uuid(),'Catalog fixture '||lpad(i::text,3,'0'),case when i=205 then 'Target category' else 'Common category' end,case when i=205 then 'Distinct target phrase' else 'Other entry' end,'rollback fixture') returning id into s;
+ insert into loxada_merch.stock(sku_id,on_hand) values(s,1);
+ insert into loxada_merch.offer(sku_id,unit_minor,currency,effective_from) values(s,case when i=205 then 25000 else 10000 end,'PHP',clock_timestamp()-interval '1 second');
+ end loop;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ page:=public.merch_catalog('distinct target','Target category',20000,30000,null);
+ if jsonb_array_length(page->'rows')<>1 or page->'rows'->0->>'name'<>'Catalog fixture 205' then raise exception 'combined search beyond initial 200 failed';end if;
+ if jsonb_array_length(public.merch_catalog('distinct target','Common category',20000,30000,null)->'rows')<>0 then raise exception 'same SKU filter failed';end if;
+ page:=public.merch_catalog('','',null,null,null);cursor:=page->'next';first_id:=page->'rows'->0->>'id';
+ if jsonb_array_length(page->'rows')<>24 or cursor is null then raise exception 'pagination failed';end if;
+ page:=public.merch_catalog('','',null,null,cursor);
+ if jsonb_array_length(page->'rows')<>24 or page->'rows'->0->>'id'=first_id then raise exception 'keyset failed';end if;
+ begin perform public.merch_catalog('changed','',null,null,cursor);raise exception 'cursor unexpectedly accepted';exception when raise_exception then if sqlerrm<>'invalid cursor' then raise;end if;end;
+end$$;
+select 'passed: search beyond 200, combined category/price/text, keyset pagination and scoped cursor' result;
+rollback;
