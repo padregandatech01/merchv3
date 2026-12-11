@@ -45,12 +45,19 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
  perform public.merch_case_command('open_case',jsonb_build_object('key',cs,'id',o,'reason','payment','description','Rollback-only payment question'));
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
- perform public.merch_nonfinancial_resolution('propose_nonfinancial_resolution',jsonb_build_object('id',cs,'decision','no_refund_owed','message','Rollback verified original payment only','evidence','Rollback verified charge and applicable terms'));
- blocked:=false;begin perform public.merch_nonfinancial_resolution('acknowledge_nonfinancial_resolution',jsonb_build_object('id',cs));exception when insufficient_privilege then blocked:=true;end;
+ perform public.merch_nonfinancial_resolution('propose_nonfinancial_resolution',jsonb_build_object('id',cs,'key','11111111-1111-4111-8111-111111111111','decision','no_refund_owed','message','Rollback verified original payment only','evidence','Rollback verified charge and applicable terms'));
+ blocked:=false;begin perform public.merch_nonfinancial_resolution('acknowledge_nonfinancial_resolution',jsonb_build_object('id',cs,'line','11111111-1111-4111-8111-111111111111'));exception when insufficient_privilege then blocked:=true;end;
  if not blocked then raise exception 'admin impersonated buyer';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
- perform public.merch_nonfinancial_resolution('acknowledge_nonfinancial_resolution',jsonb_build_object('id',cs));
- perform public.merch_nonfinancial_resolution('acknowledge_nonfinancial_resolution',jsonb_build_object('id',cs));
+ perform public.merch_case_command('reply_case',jsonb_build_object('id',cs,'key',gen_random_uuid(),'message','Rollback buyer requests clarification'));
+ blocked:=false;begin perform public.merch_nonfinancial_resolution('acknowledge_nonfinancial_resolution',jsonb_build_object('id',cs,'line','11111111-1111-4111-8111-111111111111'));exception when raise_exception then blocked:=true;end;
+ if not blocked then raise exception 'superseded proposal accepted';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
+ perform public.merch_nonfinancial_resolution('propose_nonfinancial_resolution',jsonb_build_object('id',cs,'key','22222222-2222-4222-8222-222222222222','decision','no_refund_owed','message','Rollback clarified verified payment','evidence','Rollback verified charge and terms'));
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ perform public.merch_nonfinancial_resolution('acknowledge_nonfinancial_resolution',jsonb_build_object('id',cs,'line','22222222-2222-4222-8222-222222222222'));
+ perform public.merch_nonfinancial_resolution('acknowledge_nonfinancial_resolution',jsonb_build_object('id',cs,'line','22222222-2222-4222-8222-222222222222'));
+
  if not exists(select 1 from loxada_merch.customer_case where id=cs and state='resolved') or exists(select 1 from loxada_merch.refund_proposal where case_id=cs) then raise exception 'nonfinancial closure incorrect';end if;
 end $$;
 select 'passed: exact pick and pack, premature dispatch denial, stock conservation, acknowledged no-refund resolution and replay' result;
