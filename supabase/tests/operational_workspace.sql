@@ -1,13 +1,14 @@
 begin;
 do $$
-declare a record; supplier record; other_supplier record; buyer record; sku uuid; req uuid:=gen_random_uuid(); q uuid:=gen_random_uuid(); intent uuid; args jsonb; denied boolean;
+declare a record; supplier record; other_supplier record; buyer record; sku uuid; product_id uuid; req uuid:=gen_random_uuid(); q uuid:=gen_random_uuid(); intent uuid; args jsonb; denied boolean;
 begin
  select ac.auth_id,ss.id sid into strict a from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='administrator';
  select ac.id,ac.auth_id,ss.id sid into strict supplier from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='wholesale_supplier';
  select ac.id,ac.auth_id,ss.id sid into strict other_supplier from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='commission_supplier';
  select ac.auth_id,ss.id sid into strict buyer from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='buyer';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
- sku:=public.merch_command('create_sku',jsonb_build_object('code','rollback-'||gen_random_uuid(),'name','North Pier Art Print','category','Art prints','rights','rollback-only source reference'));
+ product_id:=public.merch_command('create_product',jsonb_build_object('name','North Pier Art Print','category','Art prints'));
+ sku:=public.merch_command('create_sku',jsonb_build_object('id',product_id,'code','rollback-'||gen_random_uuid(),'variant_label','Standard','rights','rollback-only source reference'));
  perform public.merch_command('review_supplier',jsonb_build_object('id',supplier.id,'enabled',true,'evidence','rollback-only review fixture'));
  perform public.merch_command('review_supplier',jsonb_build_object('id',other_supplier.id,'enabled',true,'evidence','rollback-only review fixture'));
  perform public.merch_command('create_supply_request',jsonb_build_object('id',supplier.id,'key',req,'sku',sku,'quantity',12,'terms','Original art print specification','required_by',current_date+30));

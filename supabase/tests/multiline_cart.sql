@@ -5,9 +5,9 @@ begin
  select ac.auth_id,ss.id sid into strict a from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='administrator';
  select ac.auth_id,ss.id sid into strict b from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='buyer';
  -- Rollback-only stock fixture, not a real receipt or supplier commitment.
- insert into loxada_merch.sku(code,name,category,rights_reference) values('rollback-'||gen_random_uuid(),'Original art print','Art prints','test fixture') returning id into sku;
+ with pp as (insert into loxada_merch.product(name,category,description,created_by) values('Original art print','Art prints',null,(select id from loxada_merch.account where role='administrator' limit 1)) returning id) insert into loxada_merch.sku(product_id,variant_label,code,name,category,description,rights_reference) select id,'Standard','rollback-'||gen_random_uuid(),'Original art print','Art prints',null,'test fixture' from pp returning id into sku;
  insert into loxada_merch.stock(sku_id,on_hand) values(sku,2);
- insert into loxada_merch.sku(code,name,category,rights_reference) values('rollback-'||gen_random_uuid(),'Original stand','Stands','test fixture') returning id into sku2;
+ with pp as (insert into loxada_merch.product(name,category,description,created_by) values('Original stand','Stands',null,(select id from loxada_merch.account where role='administrator' limit 1)) returning id) insert into loxada_merch.sku(product_id,variant_label,code,name,category,description,rights_reference) select id,'Standard','rollback-'||gen_random_uuid(),'Original stand','Stands',null,'test fixture' from pp returning id into sku2;
  insert into loxada_merch.stock(sku_id,on_hand) values(sku2,1);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
  offer:=public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',12500));
