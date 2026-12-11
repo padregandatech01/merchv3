@@ -36,7 +36,7 @@ export async function signIn(_state: SignInState, formData: FormData): Promise<S
     await clearLocalSession();
     return { error: "Unable to sign in right now. Try again." };
   }
-  redirect("/account");
+  redirect("/account/business");
 }
 
 export async function signOut() {
