@@ -1,0 +1,45 @@
+begin;
+do $$
+declare a record; b record; sku uuid; offer uuid; sku2 uuid; offer2 uuid; q uuid:=gen_random_uuid(); o uuid; m uuid;
+begin
+ select ac.auth_id,ss.id sid into strict a from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='administrator';
+ select ac.auth_id,ss.id sid into strict b from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='buyer';
+ -- Rollback-only stock fixture, not a real receipt or supplier commitment.
+ insert into loxada_merch.sku(code,name,category,rights_reference) values('rollback-'||gen_random_uuid(),'Original art print','Art prints','test fixture') returning id into sku;
+ insert into loxada_merch.stock(sku_id,on_hand) values(sku,2);
+ insert into loxada_merch.sku(code,name,category,rights_reference) values('rollback-'||gen_random_uuid(),'Original stand','Stands','test fixture') returning id into sku2;
+ insert into loxada_merch.stock(sku_id,on_hand) values(sku2,1);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
+ offer:=public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',12500));
+ offer2:=public.merch_command('publish_offer',jsonb_build_object('id',sku2,'cost',20000));
+ perform public.merch_checkout_command('set_shipping','{"postal_code":"4023","cost":5000}');
+ perform public.merch_checkout_command('configure_checkout','{"enabled":true,"reservation_minutes":15,"quote_minutes":10}');
+ if public.merch_checkout_view()->>'enabled'<>'true' then raise exception 'configuration missing';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ perform public.merch_cart_command('set_cart',jsonb_build_object('id',offer,'quantity',2));
+ perform public.merch_cart_command('set_cart',jsonb_build_object('id',offer2,'quantity',1));
+ if jsonb_array_length(public.merch_checkout_view()->'cart')<>2 then raise exception 'cart mismatch';end if;
+ perform public.merch_cart_command('quote_cart',jsonb_build_object('key',q,'postal_code','4023','recipient','Classroom buyer','address','Classroom address fixture'));
+ if exists(select 1 from loxada_merch.stock where sku_id in(sku,sku2) and reserved<>0) then raise exception 'quote reserved stock';end if;
+ if not exists(select 1 from jsonb_array_elements(public.merch_checkout_view()->'quotes') x where x->>'id'=q::text and x->>'total_minor'='50000') then raise exception 'quote total incorrect';end if;
+ o:=public.merch_checkout_command('place_order',jsonb_build_object('id',q));
+ if public.merch_checkout_command('place_order',jsonb_build_object('id',q))<>o then raise exception 'checkout replay';end if;
+ if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=2 and reserved=2 and allocated=0) then raise exception 'stock reservation';end if;
+ if (select count(*) from loxada_merch.order_line where order_id=o)<>2 or (select count(*) from loxada_merch.stock_claim where order_id=o and state='reserved')<>2 or (select count(*) from loxada_merch.obligation where order_id=o)<>3 then raise exception 'order cardinality';end if;
+ if jsonb_array_length(public.merch_checkout_view()->'cart')<>0 then raise exception 'cart not cleared';end if;
+ m:=public.merch_checkout_command('classroom_payment',jsonb_build_object('id',o));
+ if public.merch_checkout_command('classroom_payment',jsonb_build_object('id',o))<>m then raise exception 'payment replay';end if;
+ if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=2 and reserved=0 and allocated=2) then raise exception 'stock allocation';end if;
+ if (select sum(amount_minor) from loxada_merch.money_allocation where event_id=m)<>50000 then raise exception 'allocation mismatch';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
+ perform public.merch_command('dispatch',jsonb_build_object('id',o,'evidence','rollback-only carrier reference'));
+ perform public.merch_command('deliver',jsonb_build_object('id',o,'evidence','rollback-only delivery confirmation'));
+ if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=0 and reserved=0 and allocated=0) then raise exception 'stock not conserved';end if;
+ if not exists(select 1 from loxada_merch.stock where sku_id=sku2 and on_hand=0 and reserved=0 and allocated=0) then raise exception 'second SKU not conserved';end if;
+ if (select count(*) from loxada_merch.shipment_line sl join loxada_merch.shipment s on s.id=sl.shipment_id where s.order_id=o)<>2 then raise exception 'shipment line grain';end if;
+ if (select count(*) from loxada_merch.money_allocation where event_id=m)<>3 then raise exception 'allocation grain';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ if not exists(select 1 from jsonb_array_elements(public.merch_workspace('orders')) x where x->>'id'=o::text and x->>'state'='delivered' and jsonb_array_length(x->'lines')=2) then raise exception 'buyer delivery not visible';end if;
+end $$;
+select 'passed: persistent two-SKU cart, nonbinding quote, three obligations, one payment, dispatch, delivery, stock conservation' result;
+rollback;

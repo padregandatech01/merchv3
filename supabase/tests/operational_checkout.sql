@@ -10,7 +10,7 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
  offer:=public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',12500));
  perform public.merch_checkout_command('set_shipping','{"postal_code":"4023","cost":5000}');
- perform public.merch_checkout_command('configure_checkout','{"enabled":true}');
+ perform public.merch_checkout_command('configure_checkout','{"enabled":true,"reservation_minutes":15,"quote_minutes":10}');
  if public.merch_checkout_view()->>'enabled'<>'true' then raise exception 'configuration missing';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
  perform public.merch_checkout_command('prepare_quote',jsonb_build_object('key',q,'id',offer,'quantity',2,'postal_code','4023','recipient','Classroom buyer','address','Classroom address fixture'));
