@@ -1,18 +1,7 @@
-# Loxada Merchandise — Third
+# Loxada Merchandise V3
 
-Clean Next.js foundation, intentionally without application features. The only page is the Merchandise name. No public registration, login, tutorial, sample records, dashboard, privileged endpoint, or database migration is included.
+Clean-room Next.js authentication foundation. The deployment accepts only its assigned V3 Supabase URL and a publishable key. The sign-in page uses provider password auth, confirmed email and an active scoped account. The account view is read-only under RLS. Session refresh is handled by the Next.js proxy; the protected page independently verifies current user and account. No public sign-up, role assignment, invite/recovery or business command exposure yet. Enroll only via an authorized administrative process; never insert real Auth credentials through SQL.
 
-## Development
+`/api/ready` checks the assigned Data API and requires anonymous denial of the account view. It returns only a status, not database details. No service-role key is used.
 
-```sh
-npm install
-npm run dev
-```
-
-Supabase browser and server client adapters are retained as infrastructure only; no page calls them. The server adapter's cookie writes require a writable server context. Implement and verify session refresh, scope and authorization before adding protected routes. Use the new isolated database only. Configure environment variables from `.env.example` outside version control. Do not import legacy code or business data.
-
-The dependency manifest retains the starter's core version declarations; exact dependency pinning, lockfile generation and build/security checks remain the implementation setup gate.
-
-Central architecture reference: https://github.com/hilocarloarmenion03/superadminv3/tree/main/loxada-third
-
-No business implementation or data population in this cleanup.
+Direct runtime dependencies pinned; transitive lockfile and clean npm ci verification remain required. No legacy code/data imported. See [central architecture](https://github.com/hilocarloarmenion03/superadminv3/tree/main/loxada-third).

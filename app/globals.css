@@ -1,14 +1,25 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-html {
-  color-scheme: light;
-}
-
-body {
-  margin: 0;
-  background: #ffffff;
-  color: #171717;
-  font-family: system-ui, sans-serif;
-}
+:root { --accent: #176449; --page: #edf6f0; }
+* { box-sizing: border-box; }
+body { margin: 0; color: #17212e; background: var(--page); font-family: system-ui, sans-serif; }
+.login-frame { min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; }
+.login-card { width: 100%; max-width: 390px; border: 1px solid #d8dce0; background: white; border-radius: 16px; padding: clamp(22px, 5vw, 32px); box-shadow: 0 8px 32px #17212e0a; }
+.brand-mark { color: var(--accent); font-size: 14px; font-weight: 700; }
+.field-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
+.field, .password-field { width: 100%; border: 1px solid #b9c2cb; border-radius: 8px; min-height: 46px; background: white; }
+.field { padding: 10px 12px; font-size: 16px; }
+.password-field { display: flex; align-items: stretch; overflow: hidden; }
+.password-field input { min-width: 0; flex: 1; padding: 10px 12px; border: 0; background: transparent; font-size: 16px; }
+.password-field button { padding: 0 12px; color: var(--accent); font-weight: 600; font-size: 13px; }
+.primary-button { min-height: 46px; padding: 10px 16px; background: var(--accent); color: white; font-weight: 600; border-radius: 8px; }
+.primary-button:disabled { opacity: .65; cursor: wait; }
+.secondary-button { min-height: 40px; padding: 8px 14px; border: 1px solid #b9c2cb; border-radius: 8px; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--accent); background: white; }
+:where(input,button):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.password-field:focus-within { outline: 2px solid var(--accent); }
+.account-frame { max-width: 960px; margin: 0 auto; padding: 20px 16px; }
+.account-header { min-height: 120px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px; border-radius: 12px; border: 1px solid #d8dce0; background: white; }
+.skeleton { background: #e5e7eb; border-radius: 6px; animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }

@@ -1,24 +1,19 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { cookieOptions, getConfig } from "./config";
 
-export async function createClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) {
-    throw new Error("Supabase connection is not configured.");
-  }
-  const cookieStore = await cookies();
-
+export async function createClient(readOnly = false) {
+  const { url, key } = getConfig();
+  const jar = await cookies();
   return createServerClient(url, key, {
+    cookieOptions,
     cookies: {
-      getAll() {
-        return cookieStore.getAll();
-      },
-      setAll(cookiesToSet) {
-        for (const { name, value, options } of cookiesToSet) {
-          cookieStore.set(name, value, options);
-        }
+      getAll: () => jar.getAll(),
+      setAll(values) {
+        if (readOnly) return; // Proxy handles session refresh before protected rendering.
+        for (const { name, value, options } of values) jar.set(name, value, options);
       },
     },
+    global: { fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }) },
   });
 }
