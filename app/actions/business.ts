@@ -8,9 +8,10 @@ export async function businessCommand(_previous:BusinessState, form:FormData):Pr
  if(typeof action!=="string")return {error:"Invalid action."};
  if(action==="place_order"&&form.get("terms_accepted")!=="yes")return {error:"Review and accept the exact customer terms."};
  const payload:Record<string,string>={};
- for(const name of ["id","key","sku","quantity","revision","terms_id","cost","terms","valid_until","evidence","code","name","category","franchise","variant_label","size_label","description","rights","postal_code","recipient","address","enabled","reservation_minutes","quote_minutes","required_by","lead_days","pack_size","rights_terms","holder","covered_version","distribution","manufacture","promotion","restrictions","valid_from","valid_to","payment_due_days","invoice_ref","disposition","line","return_id","decision","sellable","quarantined","disposed","reason","message","state"]){
+ for(const name of ["id","key","sku","quantity","revision","terms_id","advance","cost","terms","valid_until","evidence","code","name","category","franchise","variant_label","size_label","description","rights","postal_code","recipient","address","enabled","reservation_minutes","quote_minutes","required_by","lead_days","pack_size","rights_terms","holder","covered_version","distribution","manufacture","promotion","restrictions","valid_from","valid_to","payment_due_days","invoice_ref","disposition","line","return_id","decision","sellable","quarantined","disposed","reason","message","state"]){
   const value=form.get(name);if(typeof value==="string")payload[name]=value.trim();
  }
+ if(payload.advance){const match=/^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(payload.advance);if(!match)return {error:"Enter a valid agreed advance."};payload.advance_minor=String(Number(match[1])*100+Number((match[2]??"").padEnd(2,"0")));}delete payload.advance;
  if(payload.cost){const match=/^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(payload.cost);if(!match)return {error:"Enter a valid peso amount."};payload.cost=String(Number(match[1])*100+Number((match[2]??"").padEnd(2,"0")));}
  for(const k of ["valid_from","valid_to"])if(payload[k])payload[k]+=":00+08:00";
  for(const k of ["distribution","manufacture","promotion"])if(action==="record_rights")payload[k]=String(payload[k]==="true");
