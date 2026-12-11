@@ -1,0 +1,1 @@
+create schema loxada_http_private; revoke all on schema loxada_http_private from public,anon,authenticated,service_role; create extension http with schema loxada_http_private; revoke execute on all functions in schema loxada_http_private from public,anon,authenticated,service_role;;
