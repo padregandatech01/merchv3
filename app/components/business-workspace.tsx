@@ -1,0 +1,38 @@
+"use client";
+import {useActionState,useState,type ReactNode} from "react";
+import {businessCommand,type BusinessState} from "@/app/actions/business";
+type Row={id:string;name:string;[key:string]:unknown};
+const val=(v:unknown)=>v==null?"—":String(v);
+const amount=(v:unknown)=>v==null?"Not priced":new Intl.NumberFormat("en-PH",{style:"currency",currency:"PHP"}).format(Number(v)/100);
+const states:Record<string,string>={draft:"Draft",requested:"Awaiting authorization",granted:"Authorized",bound:"Committed",never_bound:"Released",awaiting_payment:"Awaiting payment",paid:"Ready to dispatch",dispatched:"Dispatched",delivered:"Delivered",expired:"Expired"};
+const status=(v:unknown)=>states[String(v)]??val(v);
+function Field({name,label,type="text",required=true}:{name:string;label:string;type?:string;required?:boolean}){return <label className="block text-sm font-medium">{label}<input className="field mt-1" name={name} type={type} required={required} min={type==="number"?"1":undefined} maxLength={500}/></label>}
+function Action({operation,id,label,children}:{operation:string;id?:string;label:string;children?:ReactNode}){
+ const [state,dispatch,pending]=useActionState(businessCommand,{} as BusinessState);
+ const [key,setKey]=useState("");
+ return <form action={dispatch} onSubmit={e=>{if(!key){const k=crypto.randomUUID();const input=e.currentTarget.elements.namedItem("key") as HTMLInputElement;input.value=k;setKey(k)}}} className="space-y-2">
+ <input type="hidden" name="operation" value={operation}/><input type="hidden" name="key" value={key}/>{id&&<input type="hidden" name="id" value={id}/>}
+ {children}<button className="primary-button" disabled={pending||Boolean(state.notice)}>{pending?"Saving…":label}</button>
+ {state.error&&<p role="alert" className="text-sm text-red-700">{state.error}</p>}{state.notice&&<p role="status" className="text-sm text-green-800">{state.notice}</p>}
+ </form>
+}
+function Panel({title,children}:{title:string;children:ReactNode}){return <section className="management-card space-y-3"><h2 className="text-lg font-semibold">{title}</h2>{children}</section>}
+export default function Business({role,section,rows,catalog}:{role:string;section:string;rows:Row[];catalog:Row[]}){
+ const admin=role==="administrator",buyer=role==="buyer";
+ const [search,setSearch]=useState(""),[category,setCategory]=useState("");
+ const categories=[...new Set(rows.map(r=>r.category).filter((v):v is string=>typeof v==="string"))].sort();
+ const filtered=rows.filter(r=>[r.name,r.code,r.supplier,r.buyer,r.description].some(v=>String(v??"").toLowerCase().includes(search.toLowerCase()))&&(!category||r.category===category));
+ return <div className="space-y-4">
+ {section==="catalog"&&admin&&<Panel title="Add product"><Action operation="create_sku" label="Create product"><div className="grid gap-3 sm:grid-cols-2"><Field name="code" label="SKU code"/><Field name="name" label="Product name"/><Field name="category" label="Category"/><Field name="rights" label="Rights or sourcing evidence reference"/><Field name="description" label="Description" required={false}/></div></Action></Panel>}
+ {section==="quotes"&&!admin&&!buyer&&catalog.length>0&&<Panel title="Submit quotation"><Action operation="submit_quote" label="Submit quotation"><label className="block text-sm font-medium">Product<select className="field mt-1" name="sku" required><option value="">Select product</option>{catalog.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label><div className="grid gap-3 sm:grid-cols-2"><Field name="quantity" label="Quantity" type="number"/><Field name="cost" label="Unit cost (₱)"/><Field name="valid_until" label="Valid through" type="date"/></div><label className="block text-sm font-medium">Supply terms<textarea name="terms" required maxLength={2000} className="field mt-1" rows={3}/></label></Action></Panel>}
+ {rows.length>0&&<div className="flex flex-wrap gap-2"><input className="field max-w-sm" aria-label="Search records" placeholder="Search" value={search} onChange={e=>setSearch(e.target.value)}/>{categories.length>0&&<select aria-label="Category" className="field max-w-48" value={category} onChange={e=>setCategory(e.target.value)}><option value="">All categories</option>{categories.map(c=><option key={c}>{c}</option>)}</select>}</div>}
+ {filtered.length===0&&<div className="management-card text-sm text-neutral-600">{search||category?"No matching records.":section==="catalog"&&buyer?"No products available yet.":section==="quotes"&&!admin&&catalog.length===0?"No products are currently available for quotation.":"No records yet."}</div>}
+ <div className={section==="catalog"?"grid gap-3 sm:grid-cols-2":"space-y-3"}>
+ {filtered.map(r=><Panel key={r.id} title={r.name}>
+ {section==="catalog"&&<><p className="text-sm">{val(r.category)}{r.description?" · "+val(r.description):""}</p>{buyer&&<p className="text-xl font-semibold">{amount(r.unit_minor)}</p>}{admin&&<><p className="text-sm">SKU {val(r.code)} · On hand {val(r.on_hand)} · Reserved {val(r.reserved)} · Allocated {val(r.allocated)}</p><p className="text-sm">Current price: {amount(r.unit_minor)}</p>{Number(r.on_hand)>0&&<Action operation="publish_offer" id={r.id} label="Set retail price"><Field name="cost" label="New price (₱)"/></Action>}</>}</>}
+ {section==="quotes"&&<><p className="text-sm">{val(r.supplier)} · {val(r.quantity)} units · {amount(r.unit_cost_minor)} each</p><p className="text-sm whitespace-pre-wrap">{val(r.terms)}</p><p className="text-sm">Valid through {new Date(String(r.valid_until)).toLocaleDateString("en-PH",{timeZone:"Asia/Manila"})} · {r.declined_at?"Declined":r.intent_state?status(r.intent_state):"Submitted"}</p>{admin&&!r.declined_at&&!r.intent_id&&<div className="flex flex-wrap gap-3"><Action operation="request_quote" id={r.id} label="Request authorization"/><Action operation="decline_quote" id={r.id} label="Decline quotation"/></div>}{admin&&r.intent_state==="granted"&&<div className="flex flex-wrap gap-3"><Action operation="bind_intent" id={String(r.intent_id)} label="Confirm commitment"/><Action operation="release_intent" id={String(r.intent_id)} label="Release authorization"/></div>}</>}
+ {section==="supply"&&<><p className="text-sm">{val(r.supplier)} · {val(r.received)} of {val(r.quantity)} units received · {amount(r.unit_cost_minor)} each</p>{(Array.isArray(r.deliveries)?r.deliveries:[]).map((d:{id:string;quantity:number;evidence:string;accepted:boolean})=><div key={d.id} className="border-t pt-3 space-y-2"><p className="text-sm">{d.quantity} units · {d.evidence} · {d.accepted?"Accepted":"Awaiting inspection"}</p>{admin&&!d.accepted&&<Action operation="receive_delivery" id={d.id} label="Accept inspected delivery"/>}</div>)}{!admin&&Number(r.received)<Number(r.quantity)&&<Action operation="submit_delivery" id={r.id} label="Record shipment"><Field name="quantity" label="Units shipped" type="number"/><Field name="evidence" label="Shipment evidence reference"/></Action>}</>}
+ {section==="orders"&&<><p className="text-sm">{status(r.state)} · {val(r.quantity)} units · {amount(r.total_minor)}</p><p className="text-sm">Order {r.id}</p>{admin&&<p className="text-sm">Buyer: {val(r.buyer)}</p>}{r.dispatch_evidence&&<p className="text-sm">Dispatch: {val(r.dispatch_evidence)}</p>}{r.delivery_evidence&&<p className="text-sm">Delivery: {val(r.delivery_evidence)}</p>}{admin&&r.state==="paid"&&<Action operation="dispatch" id={r.id} label="Record dispatch"><Field name="evidence" label="Carrier or dispatch evidence"/></Action>}{admin&&r.state==="dispatched"&&<Action operation="deliver" id={r.id} label="Confirm delivery"><Field name="evidence" label="Delivery evidence"/></Action>}</>}
+ </Panel>)}
+ </div></div>
+}

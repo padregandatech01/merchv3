@@ -1,0 +1,24 @@
+"use server";
+import {createClient} from "@/lib/supabase/server";
+import {readCurrentAccount} from "@/lib/auth/account";
+import {revalidatePath} from "next/cache";
+export type BusinessState={error?:string;notice?:string};
+export async function businessCommand(_previous:BusinessState, form:FormData):Promise<BusinessState>{
+ const action=form.get("operation");
+ if(typeof action!=="string")return {error:"Invalid action."};
+ const payload:Record<string,string>={};
+ for(const name of ["id","key","sku","quantity","cost","terms","valid_until","evidence","code","name","category","description","rights"]){
+  const value=form.get(name);if(typeof value==="string")payload[name]=value.trim();
+ }
+ if(payload.cost){const match=/^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(payload.cost);if(!match)return {error:"Enter a valid peso amount."};payload.cost=String(Number(match[1])*100+Number((match[2]??"").padEnd(2,"0")));}
+ if(payload.valid_until)payload.valid_until=payload.valid_until+"T23:59:59+08:00";
+ try{
+  const client=await createClient();
+  const {data,error}=await client.auth.getUser();
+  if(error||!data.user||data.user.is_anonymous||!data.user.email_confirmed_at||!await readCurrentAccount(client))return {error:"Sign in again."};
+  const result=await client.rpc("merch_command",{p_action:action,p_data:payload});
+  if(result.error)return {error:result.error.code==="42501"?"Access denied.":"This action could not be completed. Check the current record and your inputs."};
+  revalidatePath("/account/business","layout");
+  return {notice:"Saved."};
+ }catch{return {error:"Unable to save. Try again."};}
+}

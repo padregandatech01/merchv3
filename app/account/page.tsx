@@ -21,6 +21,7 @@ export default async function AccountPage() {
         </div>
         <form action={signOut}><button className="secondary-button" type="submit">Sign out</button></form>
       </header>
+      <nav aria-label="Business operations" className="mt-4"><Link className="primary-button inline-block" href="/account/business">{account.role==="buyer"?"Shop":account.role==="administrator"?"Manage business":"Supply workspace"}</Link></nav>
       {canManage(account.role) && <nav aria-label="Account management" className="mt-4 flex flex-wrap gap-3"><Link className="secondary-button" href="/account/invitations">Invitations</Link><Link className="secondary-button" href="/account/access">Account access</Link></nav>}
       {canOperateIntegration(account.role) && <nav className="mt-3"><Link className="secondary-button" href="/account/connections">System connections</Link></nav>}
     </main>
