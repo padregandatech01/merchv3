@@ -10,9 +10,10 @@ import WarehouseAnalytics from "@/app/components/warehouse-analytics";
 import SupplierPerformance from "@/app/components/supplier-performance";
 import FinanceWorkspace from "@/app/components/finance-workspace";
 import Business from "@/app/components/business-workspace";
+import QuarantineWorkspace from "@/app/components/quarantine-workspace";
 export const dynamic="force-dynamic";
 type Row={id:string;name:string;[key:string]:unknown};
-type Params={plan_sku?:string;section?:string;start?:string;end?:string;q?:string;category?:string;min?:string;max?:string;after?:string;franchise?:string;size?:string};
+type Params={closed?:string;plan_sku?:string;section?:string;start?:string;end?:string;q?:string;category?:string;min?:string;max?:string;after?:string;franchise?:string;size?:string};
 export default async function BusinessPage({searchParams}:{searchParams:Promise<Params>}){
  const account=await getCurrentAccount();if(!account)redirect("/");
  const params=await searchParams;const section=businessSection(account.role,params.section);
@@ -25,6 +26,11 @@ async function BusinessContent({role,section,params}:{role:string;section:string
  const period={start:valid(params.start)?params.start:today.slice(0,7)+"-01",end:valid(params.end)?params.end:today};
  if(admin&&section==="summary"){const c=await createClient(true);const {data,error}=await c.rpc("merch_analytics_inputs");return error?<p role="alert" className="management-card">Unable to load analytical inputs.</p>:<WarehouseAnalytics start={period.start} end={period.end} inputs={data}/>;}
  const client=await createClient(true);
+ if(section==="quarantine"&&admin){
+  const closed=params.closed==="1",after=typeof params.after==="string"&&params.after.length<=60?params.after:"";
+  const {data,error}=await client.rpc("merch_quarantine_workspace",{p_closed:closed,p_after:after});
+  return error?<p role="alert" className="management-card">Unable to load quarantined goods. <Link href="/account/business?section=quarantine" className="underline">Try again</Link></p>:<QuarantineWorkspace data={data} closed={closed} after={after}/>;
+ }
  if(!admin&&!buyer&&section==="summary"){const {data,error}=await client.rpc("merch_supplier_performance",{p_start:period.start,p_end:period.end});if(error)return <p role="alert" className="management-card">Unable to load supplier performance. Check reporting dates.</p>;const planSku=typeof params.plan_sku==="string"&&data?.skus?.some((s:{sku_id:string})=>s.sku_id===params.plan_sku)?params.plan_sku:"";const plan=planSku?await client.rpc("merch_supplier_plan",{p_sku:planSku,p_start:period.start,p_end:period.end}):null;return <SupplierPerformance data={data} start={period.start} end={period.end} planSku={planSku} plan={plan?.error?{limitation:"Unable to load this supplier plan."}:plan?.data}/>;}
  if(section==="finance"&&admin){const {data,error}=await client.rpc("merch_finance_workspace");return error?<p role="alert" className="management-card">Unable to load financial remedies.</p>:<FinanceWorkspace data={data}/>;}
  if(section==="queue"){

@@ -1,4 +1,5 @@
 export default function BusinessSkeleton({section,role}:{section:string;role:string}){
+ if(section==="quarantine")return <div aria-busy="true" aria-label="Loading quarantined goods" className="space-y-3"><div aria-hidden="true" className="space-y-3"><div className="flex gap-2"><div className="skeleton h-10 w-36"/><div className="skeleton h-10 w-32"/></div>{[1,2].map(i=><div key={i} className="management-card space-y-3"><div className="skeleton h-5 w-2/3"/><div className="skeleton h-4 w-1/2"/><div className="grid grid-cols-3 gap-2">{[1,2,3].map(j=><div key={j} className="skeleton h-12"/>)}</div><div className="skeleton h-4 w-full"/><div className="skeleton h-5 w-40"/></div>)}</div></div>;
  const shop=section==="catalog"&&role==="buyer",cards=section==="catalog";
  return <div aria-busy="true" aria-label="Loading records" className="space-y-4"><div aria-hidden="true">
  {shop&&<div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 mb-4">{Array.from({length:4},(_,i)=><div key={i} className="space-y-2"><div className="skeleton h-4 w-20"/><div className="skeleton h-12 w-full"/></div>)}</div>}
