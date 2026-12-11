@@ -1,0 +1,29 @@
+begin;
+do $$
+declare adm record;b record;pid uuid;sku uuid;offer uuid;rid uuid:=gen_random_uuid();q uuid:=gen_random_uuid();blocked boolean:=false;
+begin
+ select ac.id,ac.auth_id,ss.id sid into strict adm from loxada_merch.account ac join lateral(select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='administrator';
+ select ac.auth_id,ss.id sid into strict b from loxada_merch.account ac join lateral(select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='buyer';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',adm.auth_id,'session_id',adm.sid,'role','authenticated')::text,true);
+ pid:=public.merch_command('create_product','{"name":"Rollback original item","category":"Art"}');
+ sku:=public.merch_command('create_sku',jsonb_build_object('id',pid,'code','rollback-'||gen_random_uuid(),'variant_label','Standard','rights','reference alone'));
+ insert into loxada_merch.stock(sku_id,on_hand) values(sku,3);
+ begin perform public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',10000));exception when raise_exception then blocked:=true;end;
+ if not blocked then raise exception 'reference-only offer accepted';end if;
+ perform public.merch_rights_command('record_rights',jsonb_build_object('key',rid,'id',sku,'holder','Rollback fixture','evidence','Rollback-only evidence','covered_version','Test edition','distribution',true,'manufacture',false,'promotion',false,'restrictions','Test only','valid_from',clock_timestamp()-interval '1 day','valid_to',clock_timestamp()+interval '1 day'));
+ offer:=public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',10000));
+ perform public.merch_checkout_command('set_shipping','{"postal_code":"4023","cost":5000}');
+ perform public.merch_checkout_command('configure_checkout','{"enabled":true,"reservation_minutes":15,"quote_minutes":10}');
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ if not exists(select 1 from jsonb_array_elements(public.merch_catalog_v2('Rollback original item')->'rows') x where x->>'id'=sku::text) then raise exception 'eligible SKU absent';end if;
+ perform public.merch_cart_command('set_cart',jsonb_build_object('id',offer,'quantity',1));
+ perform public.merch_cart_command('quote_cart',jsonb_build_object('key',q,'postal_code','4023','recipient','Rollback','address','Rollback fixture'));
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',adm.auth_id,'session_id',adm.sid,'role','authenticated')::text,true);
+ perform public.merch_rights_command('revoke_rights',jsonb_build_object('id',rid,'evidence','Rollback revocation'));
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ if exists(select 1 from jsonb_array_elements(public.merch_catalog_v2('Rollback original item')->'rows') x where x->>'id'=sku::text) then raise exception 'revoked SKU visible';end if;
+ blocked:=false;begin perform public.merch_checkout_command('place_order',jsonb_build_object('id',q));exception when raise_exception then blocked:=true;end;
+ if not blocked or exists(select 1 from loxada_merch.customer_order where quote_id=q) or exists(select 1 from loxada_merch.stock where sku_id=sku and reserved<>0) then raise exception 'revoked quote accepted';end if;
+end$$;
+select 'passed: reference alone rejected, reviewed scope enables offer, revoke hides catalog and rejects existing quote' result;
+rollback;
