@@ -22,7 +22,7 @@ async function BusinessContent({role,section,params}:{role:string;section:string
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const valid=(v:unknown):v is string=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v);
  const period={start:valid(params.start)?params.start:today.slice(0,7)+"-01",end:valid(params.end)?params.end:today};
- if(admin&&section==="summary")return <WarehouseAnalytics start={period.start} end={period.end}/>;
+ if(admin&&section==="summary"){const c=await createClient(true);const {data,error}=await c.rpc("merch_analytics_inputs");return error?<p role="alert" className="management-card">Unable to load analytical inputs.</p>:<WarehouseAnalytics start={period.start} end={period.end} inputs={data}/>;}
  const client=await createClient(true);
  if(section==="finance"&&admin){const {data,error}=await client.rpc("merch_finance_workspace");return error?<p role="alert" className="management-card">Unable to load financial remedies.</p>:<FinanceWorkspace data={data}/>;}
  if(section==="queue"){
