@@ -7,6 +7,7 @@ import {getCurrentAccount} from "@/lib/auth/account";
 import {createClient} from "@/lib/supabase/server";
 import CatalogFilters from "@/app/components/catalog-filters";
 import WarehouseAnalytics from "@/app/components/warehouse-analytics";
+import SupplierPerformance from "@/app/components/supplier-performance";
 import FinanceWorkspace from "@/app/components/finance-workspace";
 import Business from "@/app/components/business-workspace";
 export const dynamic="force-dynamic";
@@ -24,6 +25,7 @@ async function BusinessContent({role,section,params}:{role:string;section:string
  const period={start:valid(params.start)?params.start:today.slice(0,7)+"-01",end:valid(params.end)?params.end:today};
  if(admin&&section==="summary"){const c=await createClient(true);const {data,error}=await c.rpc("merch_analytics_inputs");return error?<p role="alert" className="management-card">Unable to load analytical inputs.</p>:<WarehouseAnalytics start={period.start} end={period.end} inputs={data}/>;}
  const client=await createClient(true);
+ if(!admin&&!buyer&&section==="summary"){const {data,error}=await client.rpc("merch_supplier_performance",{p_start:period.start,p_end:period.end});return error?<p role="alert" className="management-card">Unable to load supplier performance. Check reporting dates.</p>:<SupplierPerformance data={data} start={period.start} end={period.end}/>;}
  if(section==="finance"&&admin){const {data,error}=await client.rpc("merch_finance_workspace");return error?<p role="alert" className="management-card">Unable to load financial remedies.</p>:<FinanceWorkspace data={data}/>;}
  if(section==="queue"){
   const {data,error}=await client.rpc("merch_work_queue");
