@@ -21,7 +21,7 @@ export async function businessCommand(_previous:BusinessState, form:FormData):Pr
   const checkout=["configure_checkout","set_shipping","disable_shipping","prepare_quote","place_order","classroom_payment","cancel_unpaid"].includes(action);
   const cart=["set_cart","remove_cart","quote_cart"].includes(action);
   const cases=["open_case","reply_case","update_case"].includes(action);
-  const result=action==="expire_unpaid"?await client.rpc("merch_expire_unpaid"):await client.rpc(["record_rights","revoke_rights"].includes(action)?"merch_rights_command":cart?"merch_cart_command":checkout?"merch_checkout_command":cases?"merch_case_command":"merch_command",{p_action:action,p_data:payload});
+  const result=["publish_media","withdraw_media"].includes(action)?await client.rpc("merch_media_command",{p_action:action==="publish_media"?"publish":"withdraw",p_data:payload}):action==="expire_unpaid"?await client.rpc("merch_expire_unpaid"):await client.rpc(["record_rights","revoke_rights"].includes(action)?"merch_rights_command":cart?"merch_cart_command":checkout?"merch_checkout_command":cases?"merch_case_command":"merch_command",{p_action:action,p_data:payload});
   if(result.error)return {error:result.error.code==="42501"?"Access denied.":"This action could not be completed. Check the current record and your inputs."};
   revalidatePath("/account/business","layout");
   return {notice:action==="expire_unpaid"?String(result.data)+" expired reservations released.":action==="set_cart"?"Cart updated.":action==="quote_cart"?"Delivery quote ready.":action==="place_order"?"Order placed.":"Saved."};
