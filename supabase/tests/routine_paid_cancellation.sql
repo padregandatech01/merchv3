@@ -1,6 +1,6 @@
 begin;
 do $$
-declare a record; b record; sku uuid; offer uuid; q uuid:=gen_random_uuid(); o uuid; m uuid; cs uuid:=gen_random_uuid(); blocked boolean:=false;line_key uuid;ret uuid:=gen_random_uuid();proposal uuid:=gen_random_uuid();pol uuid:=gen_random_uuid();old_q uuid:=gen_random_uuid();pol_data jsonb;stamp timestamptz:=clock_timestamp();r record;
+declare a record; b record; sku uuid; offer uuid; q uuid:=gen_random_uuid(); o uuid; m uuid; cs uuid:=gen_random_uuid(); blocked boolean:=false;line_key uuid;ret uuid:=gen_random_uuid();proposal uuid:=gen_random_uuid();pol uuid:=gen_random_uuid();old_q uuid:=gen_random_uuid();pol_data jsonb;stamp timestamptz:=clock_timestamp();r record;terms1 uuid:=gen_random_uuid();terms2 uuid:=gen_random_uuid();terms3 uuid:=gen_random_uuid();pol2 uuid:=gen_random_uuid();tp jsonb;
 begin
  select ac.auth_id,ss.id sid into strict a from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='administrator';
  select ac.auth_id,ss.id sid into strict b from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='buyer';
@@ -18,18 +18,27 @@ begin
  perform public.merch_checkout_command('configure_checkout','{"enabled":true,"reservation_minutes":15,"quote_minutes":10}');
  if public.merch_checkout_view()->>'enabled'<>'true' then raise exception 'configuration missing';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ blocked:=false;begin perform public.merch_checkout_command('prepare_quote',jsonb_build_object('key',old_q,'id',offer,'quantity',2,'postal_code','4023','recipient','Classroom buyer','address','Classroom address fixture'));exception when raise_exception then blocked:=true;end;
+ if not blocked then raise exception 'missing terms allowed';end if;
+ tp:=jsonb_build_object('terms_id',terms1,'revision',1,'sections',jsonb_build_object('cancellation','Rollback-only cancellation terms','returns','Rollback returns','replacements','Rollback replacements','refunds','Rollback refunds','delivery','Rollback delivery','warranty','Rollback warranty'),'routine_cancel_window',60,'sales_allowed',true);
+ perform loxada_link.receive_customer_terms('hq-v3-classroom',tp||jsonb_build_object('terms_hash',encode(sha256(convert_to(tp::text,'UTF8')),'hex')));
  perform public.merch_checkout_command('prepare_quote',jsonb_build_object('key',old_q,'id',offer,'quantity',2,'postal_code','4023','recipient','Classroom buyer','address','Classroom address fixture'));
  pol_data:=jsonb_build_object('policy_id',pol,'window_minutes',60,'per_order_minor','30000','limit_minor','30000','public_terms','Rollback-only cancellation terms','valid_from',stamp,'valid_until',stamp+interval '1 day','approval_hash',repeat('a',64));
  perform loxada_link.receive_routine_cancel_policy('hq-v3-classroom',pol_data);
- blocked:=false;begin perform public.merch_checkout_command('place_order',jsonb_build_object('id',old_q));exception when raise_exception then blocked:=true;end;
+ tp:=tp||jsonb_build_object('terms_id',terms2,'revision',2,'sections',(tp->'sections')||jsonb_build_object('delivery','Rollback revised delivery'));
+ perform loxada_link.receive_customer_terms('hq-v3-classroom',tp||jsonb_build_object('terms_hash',encode(sha256(convert_to(tp::text,'UTF8')),'hex')));
+ blocked:=false;begin perform public.merch_checkout_command('place_order',jsonb_build_object('id',old_q,'terms_id',terms1));exception when raise_exception then blocked:=true;end;
  if not blocked then raise exception 'old quote accepted after policy change';end if;
  perform public.merch_checkout_command('prepare_quote',jsonb_build_object('key',q,'id',offer,'quantity',2,'postal_code','4023','recipient','Classroom buyer','address','Classroom address fixture'));
  if not exists(select 1 from jsonb_array_elements(public.merch_checkout_view()->'quotes') x where x->>'id'=q::text and x->>'total_minor'='30000') then raise exception 'quote total incorrect';end if;
- if not exists(select 1 from jsonb_array_elements(public.merch_checkout_view()->'quotes') x where x->>'id'=q::text and x->'routine_cancel_terms'->>'window_minutes'='60') then raise exception 'policy not disclosed';end if;
- o:=public.merch_checkout_command('place_order',jsonb_build_object('id',q));
- if not exists(select 1 from loxada_merch.customer_order where id=o and routine_cancel_policy_id=pol) then raise exception 'accepted version missing';end if;
- if public.merch_checkout_command('place_order',jsonb_build_object('id',q))<>o then raise exception 'checkout replay';end if;
+ if not exists(select 1 from jsonb_array_elements(public.merch_checkout_view()->'quotes') x where x->>'id'=q::text and x->'customer_terms'->>'routine_cancel_window'='60') then raise exception 'policy not disclosed';end if;
+ o:=public.merch_checkout_command('place_order',jsonb_build_object('id',q,'terms_id',terms2));
+ if not exists(select 1 from loxada_merch.customer_order where id=o and customer_terms_id=terms2) then raise exception 'accepted version missing';end if;
+ if public.merch_checkout_command('place_order',jsonb_build_object('id',q,'terms_id',terms2))<>o then raise exception 'checkout replay';end if;
  if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=2 and reserved=2 and allocated=0) then raise exception 'stock reservation';end if;
+ tp:=tp||jsonb_build_object('terms_id',terms3,'revision',3,'sales_allowed',false,'routine_cancel_window',null);
+ perform loxada_link.receive_customer_terms('hq-v3-classroom',tp||jsonb_build_object('terms_hash',encode(sha256(convert_to(tp::text,'UTF8')),'hex')));
+ if public.merch_checkout_view()->>'new_checkout_enabled'<>'false' or public.merch_checkout_view()->>'enabled'<>'true' then raise exception 'sales pause erased existing payment';end if;
  m:=public.merch_checkout_command('classroom_payment',jsonb_build_object('id',o));
  if public.merch_checkout_command('classroom_payment',jsonb_build_object('id',o))<>m then raise exception 'payment replay';end if;
  if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=2 and reserved=0 and allocated=2) then raise exception 'stock allocation';end if;
@@ -45,6 +54,12 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
  if loxada_merch.dispatch_block_reason(o)<>'cancellation_review' then raise exception 'missing hold';end if;
 
+ perform loxada_link.receive_routine_cancel_revocation('hq-v3-classroom',jsonb_build_object('policy_id',pol,'revoked_at',clock_timestamp(),'reason_hash',repeat('b',64)));
+ if not loxada_merch.contractual_cancel_due(o) or loxada_merch.routine_cancel_eligible(o) then raise exception 'authority revocation erased entitlement';end if;
+ blocked:=false;begin perform public.merch_paid_cancel_command('decline_paid_cancel',jsonb_build_object('id',o,'evidence','Rollback authority unavailable'));exception when raise_exception then blocked:=true;end;
+ if not blocked then raise exception 'declined accepted entitlement';end if;
+ pol_data:=pol_data||jsonb_build_object('policy_id',pol2,'valid_from',clock_timestamp(),'approval_hash',repeat('c',64));
+ perform loxada_link.receive_routine_cancel_policy('hq-v3-classroom',pol_data);
  if not loxada_merch.routine_cancel_eligible(o) then raise exception 'eligible cancellation blocked';end if;
  if public.merch_process_routine_cancel(o)<>o or public.merch_process_routine_cancel(o)<>o then raise exception 'routine replay';end if;
  if (select count(*) from loxada_merch.refund_operation where routine_cancel_order_id=o)<>2 or (select sum(amount_minor) from loxada_merch.refund_operation where routine_cancel_order_id=o)<>30000 or exists(select 1 from loxada_merch.refund_operation where routine_cancel_order_id=o and authority_id is not null) then raise exception 'wrong routine effect';end if;
@@ -52,7 +67,7 @@ begin
  if not exists(select 1 from loxada_link.job where operation='refund.routine_used' and payload->>'order_id'=o::text and payload->>'amount_minor'='30000') then raise exception 'usage evidence absent';end if;
  blocked:=false;begin perform public.merch_paid_cancel_command('complete_paid_cancel',jsonb_build_object('id',o));exception when raise_exception then blocked:=true;end;
  if not blocked or not exists(select 1 from loxada_merch.stock where sku_id=sku and allocated=2 and on_hand=2) then raise exception 'premature release';end if;
- perform loxada_link.receive_routine_cancel_revocation('hq-v3-classroom',jsonb_build_object('policy_id',pol,'revoked_at',clock_timestamp(),'reason_hash',repeat('b',64)));
+ perform loxada_link.receive_routine_cancel_revocation('hq-v3-classroom',jsonb_build_object('policy_id',pol2,'revoked_at',clock_timestamp(),'reason_hash',repeat('d',64)));
  if loxada_merch.current_routine_cancel_policy() is not null then raise exception 'revoked policy active';end if;
  for r in select proposal_id,id from loxada_merch.refund_operation where routine_cancel_order_id=o order by id loop
  if public.merch_finance_command('confirm_classroom_refund',jsonb_build_object('id',r.proposal_id))<>r.id or public.merch_finance_command('confirm_classroom_refund',jsonb_build_object('id',r.proposal_id))<>r.id then raise exception 'confirmation replay';end if;
@@ -62,5 +77,5 @@ begin
  if (select count(*) from loxada_merch.refund_confirmation cf join loxada_merch.refund_operation op on op.id=cf.operation_id where op.routine_cancel_order_id=o)<>2 or exists(select 1 from loxada_merch.outbox where event_type='sale.line.fulfilled') then raise exception 'cash or recognition evidence incorrect';end if;
  if (public.merch_source_evidence_status()->>'complete')::boolean is distinct from true then raise exception 'source evidence mismatch';end if;
 end $$;
-select 'passed: accepted policy, stale quote rejection, buyer denial, one-admin exact routine refund, replay, revocation, verified cancellation and stock conservation' result;
+select 'passed: approved terms gate, stale terms rejection, sales pause preserves payment, entitlement survives authority revocation, replacement authority, exact refunds and stock conservation' result;
 rollback;
