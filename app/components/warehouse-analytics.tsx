@@ -13,7 +13,7 @@ export default function WarehouseAnalytics({start,end,inputs}:{start:string;end:
  const [mode,setMode]=useState<keyof typeof modes>("descriptive"),[sku,setSku]=useState(""),[revision,setRevision]=useState(""),[from,setFrom]=useState(start),[through,setThrough]=useState(end),[captureKey,setCaptureKey]=useState("");
  useEffect(()=>{setCaptureKey(crypto.randomUUID());},[capture.notice]);
  const report=state.report,cells=report?.cells??[],columns=[...new Set(cells.map(c=>c.column))],rows=[...new Set(cells.map(c=>c.row))];const values=new Map(cells.map(c=>[JSON.stringify([c.row,c.column]),c]));
- const monetary=report&&["fulfilled_minor","accepted_minor","cash_collected","cash_refunded","shipping_refunded","cash_net","delivered_cost","returned_cost","net_acquisition_cost","recognized_net_sales","management_gross_margin","delivery_loss_cost","supplier_payable_minor","supplier_settled_minor"].includes(report.measure);
+ const monetary=report&&["fulfilled_minor","accepted_minor","cash_collected","cash_refunded","shipping_refunded","cash_net","delivered_cost","returned_cost","net_acquisition_cost","recognized_net_sales","management_gross_margin","delivery_loss_cost","supplier_payable_minor","supplier_settled_minor","supplier_advance_minor","supplier_advance_applied_minor","supplier_cash_paid_minor"].includes(report.measure);
  const format=(v:string)=>monetary?peso(v):new Intl.NumberFormat("en-PH",{maximumFractionDigits:2}).format(Number(v));
  const selected=inputs.skus.find(s=>s.id===sku),quotes=inputs.quotes.filter(q=>q.sku_id===sku);
  function chooseRevision(id:string){setRevision(id);const v=inputs.revisions.find(r=>r.id===id);if(v){setFrom(v.period_start);setThrough(dayBefore(v.period_end));}}
