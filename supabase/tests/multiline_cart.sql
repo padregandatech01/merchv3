@@ -34,7 +34,9 @@ begin
  if not exists(select 1 from loxada_merch.payment_operation where order_id=o and state='confirmed' and money_event_id=m) or (select count(*) from loxada_merch.payment_attempt pa join loxada_merch.payment_operation po on po.id=pa.operation_id where po.order_id=o)<>1 then raise exception 'sandbox confirmation/replay';end if;
  if (select sum(amount_minor) from loxada_merch.money_allocation where event_id=m)<>50000 then raise exception 'allocation mismatch';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
+ if not exists(select 1 from jsonb_array_elements(public.merch_work_queue()) w where w->>'name'='Dispatch paid orders' and (w->>'quantity')::int>=1) then raise exception 'paid order absent from work queue';end if;
  perform public.merch_command('dispatch',jsonb_build_object('id',o,'evidence','rollback-only carrier reference'));
+ if not exists(select 1 from jsonb_array_elements(public.merch_work_queue()) w where w->>'name'='Confirm dispatched deliveries' and (w->>'quantity')::int>=1) then raise exception 'dispatch absent from queue';end if;
  perform public.merch_command('deliver',jsonb_build_object('id',o,'evidence','rollback-only delivery confirmation'));
  if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=0 and reserved=0 and allocated=0) then raise exception 'stock not conserved';end if;
  if not exists(select 1 from loxada_merch.stock where sku_id=sku2 and on_hand=0 and reserved=0 and allocated=0) then raise exception 'second SKU not conserved';end if;
@@ -43,5 +45,5 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
  if not exists(select 1 from jsonb_array_elements(public.merch_workspace('orders')) x where x->>'id'=o::text and x->>'state'='delivered' and jsonb_array_length(x->'lines')=2) then raise exception 'buyer delivery not visible';end if;
 end $$;
-select 'passed: persistent two-SKU cart, nonbinding quote, three obligations, one payment, dispatch, delivery, stock conservation' result;
+select 'passed: multi-line checkout, durable payment, actual action queue and stock conservation' result;
 rollback;
