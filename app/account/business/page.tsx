@@ -7,6 +7,7 @@ import {getCurrentAccount} from "@/lib/auth/account";
 import {createClient} from "@/lib/supabase/server";
 import CatalogFilters from "@/app/components/catalog-filters";
 import WarehouseAnalytics from "@/app/components/warehouse-analytics";
+import FinanceWorkspace from "@/app/components/finance-workspace";
 import Business from "@/app/components/business-workspace";
 export const dynamic="force-dynamic";
 type Row={id:string;name:string;[key:string]:unknown};
@@ -23,6 +24,7 @@ async function BusinessContent({role,section,params}:{role:string;section:string
  const period={start:valid(params.start)?params.start:today.slice(0,7)+"-01",end:valid(params.end)?params.end:today};
  if(admin&&section==="summary")return <WarehouseAnalytics start={period.start} end={period.end}/>;
  const client=await createClient(true);
+ if(section==="finance"&&admin){const {data,error}=await client.rpc("merch_finance_workspace");return error?<p role="alert" className="management-card">Unable to load financial remedies.</p>:<FinanceWorkspace data={data}/>;}
  if(section==="queue"){
   const {data,error}=await client.rpc("merch_work_queue");
   if(error)return <p role="alert" className="management-card">Unable to load work queue. <Link href="/account/business?section=queue">Try again</Link></p>;
