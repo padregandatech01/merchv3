@@ -1,0 +1,61 @@
+begin;
+do $$
+declare eu uuid:=gen_random_uuid(); tu uuid:=gen_random_uuid(); other uuid:=gen_random_uuid(); es uuid:=gen_random_uuid(); ts uuid:=gen_random_uuid(); os uuid:=gen_random_uuid(); newts uuid:=gen_random_uuid(); manager_id uuid; target uuid; inv jsonb; code text; iid uuid; res jsonb; 
+begin
+ insert into auth.users(id,aud,role,email,email_confirmed_at) values
+ (eu,'authenticated','authenticated','owner-'||eu||'@example.invalid',now()),
+ (tu,'authenticated','authenticated','staff-'||tu||'@example.invalid',now()),
+ (other,'authenticated','authenticated','other-'||other||'@example.invalid',now());
+ insert into auth.sessions(id,user_id,created_at) values(es,eu,clock_timestamp()),(ts,tu,clock_timestamp()),(os,other,clock_timestamp());
+ manager_id:=loxada_enrollment.bootstrap_staff(eu,'administrator','Isabel Reyes');
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',eu,'session_id',es,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ inv:=public.enrollment_issue('staff-'||tu||'@example.invalid','buyer','Join the technical team.');
+ code:=inv->>'code'; iid:=(inv->>'id')::uuid;
+ if length(code)<>64 or not public.enrollment_preflight('staff-'||tu||'@example.invalid',code) then raise exception 'preflight failed'; end if;
+ begin perform public.enrollment_issue('other-'||other||'@example.invalid','administrator',''); raise exception 'elevation accepted' using errcode='ZX001'; exception when sqlstate 'P0001' then if sqlerrm<>'invalid invitation' then raise; end if; end;
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',other,'session_id',os,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ begin perform public.enrollment_preview(code); raise exception 'wrong recipient accepted' using errcode='ZX001'; exception when insufficient_privilege then null; end;
+ begin perform public.enrollment_issue('other-'||other||'@example.invalid','buyer',''); raise exception 'nonmanager issued' using errcode='ZX001'; exception when insufficient_privilege then null; end;
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',tu,'session_id',ts,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ if (public.enrollment_preview(code)->>'role')<>'buyer' then raise exception 'wrong preview'; end if;
+ res:=public.enrollment_resolve(code,true,'Marco Cruz'); target:=(res->>'account_id')::uuid;
+ if public.enrollment_resolve(code,true,'Marco Cruz')<>res then raise exception 'accept replay failed'; end if;
+ if (select count(*) from public.account_access where id=target and role='buyer')<>1 then raise exception 'account missing'; end if;
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',eu,'session_id',es,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ if not public.enrollment_set_access(target,false) or not public.enrollment_set_access(target,true) then raise exception 'restriction failed'; end if;
+ begin perform public.enrollment_set_access(manager_id,false); raise exception 'self restriction accepted' using errcode='ZX001'; exception when insufficient_privilege then null; end;
+ inv:=public.enrollment_issue('other-'||other||'@example.invalid','buyer','');
+ if not public.enrollment_revoke((inv->>'id')::uuid) or public.enrollment_preflight('other-'||other||'@example.invalid',inv->>'code') then raise exception 'revoke failed'; end if;
+ inv:=public.enrollment_issue('other-'||other||'@example.invalid','buyer','');
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',other,'session_id',os,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ if public.enrollment_resolve(inv->>'code',false,'')->>'state'<>'declined' then raise exception 'decline failed'; end if;
+ if exists(select 1 from public.account_access) then raise exception 'decline created account'; end if;
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',tu,'session_id',ts,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ if exists(select 1 from public.account_access) then raise exception 'old session restored'; end if;
+ execute 'reset role';
+ insert into auth.sessions(id,user_id,created_at) values(newts,tu,clock_timestamp());
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',tu,'session_id',newts,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ if (select count(*) from public.account_access where id=target)<>1 then raise exception 'new session denied'; end if;
+ execute 'reset role';
+ delete from auth.sessions where id=newts;
+ execute 'set local role authenticated';
+ if exists(select 1 from public.account_access) then raise exception 'revoked session accepted'; end if;
+ execute 'reset role';
+ execute 'set local role anon';
+ begin perform public.enrollment_list_accounts(); raise exception 'anon list allowed' using errcode='ZX001'; exception when insufficient_privilege then null; end;
+ execute 'reset role';
+end $$;
+select 'ME' as system,'passed' as result,(select count(*) from loxada_enrollment.audit) as audit_events;
+rollback;
