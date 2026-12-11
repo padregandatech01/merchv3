@@ -1,3 +1,5 @@
+import Link from "next/link";
+import {canManage} from "@/lib/auth/enrollment-config";
 import { redirect } from "next/navigation";
 import { getCurrentAccount } from "@/lib/auth/account";
 import { signOut } from "@/app/actions/auth";
@@ -18,6 +20,7 @@ export default async function AccountPage() {
         </div>
         <form action={signOut}><button className="secondary-button" type="submit">Sign out</button></form>
       </header>
+      {canManage(account.role) && <nav aria-label="Account management" className="mt-4 flex flex-wrap gap-3"><Link className="secondary-button" href="/account/invitations">Invitations</Link><Link className="secondary-button" href="/account/access">Account access</Link></nav>}
     </main>
   );
 }

@@ -23,3 +23,7 @@ body { margin: 0; color: #17212e; background: var(--page); font-family: system-u
 .skeleton { background: #e5e7eb; border-radius: 6px; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+.management-card { background:white; border:1px solid #d8dce0; border-radius:12px; padding:20px; }
+.management-row { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding:12px 0; border-bottom:1px solid #e5e7eb; }
+.management-row:last-child { border-bottom:0; }

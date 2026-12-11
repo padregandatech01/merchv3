@@ -1,0 +1,3 @@
+import {cookies} from "next/headers";import {redirect} from "next/navigation";import {recoveryCookie} from "@/lib/auth/enrollment-config";import {createClient} from "@/lib/supabase/server";import RecoveryForm from "@/app/components/recovery-form";
+export const dynamic="force-dynamic";
+export default async function Reset(){const jar=await cookies();if(jar.get(recoveryCookie)?.value!=="verified")redirect("/forgot-password");const client=await createClient(true);const {data,error}=await client.auth.getUser();if(error||!data.user)redirect("/forgot-password");return <main className="login-frame"><section className="login-card"><h1 className="mb-5 text-xl font-semibold">Reset password</h1><RecoveryForm reset/></section></main>;}
