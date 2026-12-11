@@ -1,0 +1,40 @@
+-- Rollback protocol regression, real configured directional keys remain private.
+begin;
+do $$
+declare k loxada_link.peer_key%rowtype; sk loxada_link.peer_key%rowtype; raw text; m text; response jsonb; created bigint:=floor(extract(epoch from clock_timestamp())); n uuid:=gen_random_uuid(); jobid uuid; req jsonb; e jsonb; ans text; mac text; u uuid; sid uuid:=gen_random_uuid();
+begin
+ select * into strict k from loxada_link.peer_key where direction='receive' and enabled order by key_id limit 1;
+ raw:=jsonb_build_object('v',1,'environment','classroom','sender',k.peer,'audience',loxada_link.identity(),'key_id',k.key_id,'operation','ping','nonce',n,'created',created,'expires',created+90,'payload','{}'::jsonb)::text;
+ m:=loxada_link.mac(loxada_link.secret(k.secret_id),'request',raw);
+ execute 'set local role anon';
+ begin perform public.loxada_exchange_v1(raw,repeat('0',64));raise exception 'bad signature accepted' using errcode='ZX001';exception when insufficient_privilege then null;end;
+ begin perform public.loxada_exchange_v1(replace(raw,k.peer,'wrong-peer'),m);raise exception 'wrong peer accepted' using errcode='ZX001';exception when insufficient_privilege then null;end;
+ response:=public.loxada_exchange_v1(raw,m);
+ if (response->>'raw')::jsonb#>>'{result,status}'<>'accepted' then raise exception 'ping rejected';end if;
+ begin perform public.loxada_exchange_v1(raw,m);raise exception 'nonce replay accepted' using errcode='ZX001';exception when insufficient_privilege then null;end;
+ begin perform public.integration_status();raise exception 'anon status allowed' using errcode='ZX001';exception when insufficient_privilege then null;end;
+ execute 'reset role';
+ raw:=jsonb_set(jsonb_set(raw::jsonb,'{created}',to_jsonb(created-120)),'{expires}',to_jsonb(created-30))::text;
+ m:=loxada_link.mac(loxada_link.secret(k.secret_id),'request',raw);
+ execute 'set local role anon';
+ begin perform public.loxada_exchange_v1(raw,m);raise exception 'expired signed request accepted' using errcode='ZX001';exception when insufficient_privilege then null;end;
+ execute 'reset role';
+ select * into strict sk from loxada_link.peer_key where direction='send' and peer=k.peer and enabled order by key_id limit 1;
+ jobid:=loxada_link.enqueue(sk.peer,'ping','qa:'||gen_random_uuid(),'{}');
+ req:=loxada_link.prepare_one();e:=(req->>'raw')::jsonb;
+ if e->>'operation'<>'ping' or req->>'peer'<>sk.peer then raise exception 'wrong job prepared';end if;
+ ans:=jsonb_build_object('v',1,'environment','classroom','sender',sk.peer,'audience',loxada_link.identity(),'key_id',sk.key_id,'nonce',e->>'nonce','operation','ping','request_hash',encode(sha256(convert_to(req->>'raw','UTF8')),'hex'),'result',jsonb_build_object('status','accepted','peer',sk.peer))::text;
+ mac:=loxada_link.mac(loxada_link.secret(sk.secret_id),'response',ans);
+ begin perform loxada_link.finish_one((req->>'attempt_id')::uuid,ans,repeat('0',64));raise exception 'bad response accepted' using errcode='ZX001';exception when sqlstate 'P0001' then if sqlerrm<>'bad response signature' then raise;end if;end;
+ if loxada_link.finish_one((req->>'attempt_id')::uuid,ans,mac)<>'done' or loxada_link.finish_one((req->>'attempt_id')::uuid,ans,mac)<>'done' then raise exception 'receipt replay not stable';end if;
+ select auth_id into strict u from loxada_merch.account where role='buyer' and active;
+ insert into auth.sessions(id,user_id,created_at) values(sid,u,clock_timestamp());
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'session_id',sid,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ begin perform public.integration_status();raise exception 'nonoperator status allowed' using errcode='ZX001';exception when insufficient_privilege then null;end;
+ begin perform loxada_link.secret(k.secret_id);raise exception 'secret exposed' using errcode='ZX001';exception when insufficient_privilege then null;end;
+ begin perform 1 from loxada_link.peer_key;raise exception 'key table exposed' using errcode='ZX001';exception when insufficient_privilege then null;end;
+ execute 'reset role';
+end $$;
+select 'ME' as system,'passed' as result;
+rollback;
