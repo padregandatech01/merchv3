@@ -31,7 +31,7 @@ async function BusinessContent({role,section,params}:{role:string;section:string
   const {data,error}=await client.rpc("merch_work_queue");
   if(error)return <p role="alert" className="management-card">Unable to load work queue. <Link href="/account/business?section=queue">Try again</Link></p>;
   const tasks=(data??[]) as {priority:number;section:string;name:string;quantity:number}[];
-  return tasks.length?<div className="space-y-2">{tasks.map(t=><Link key={t.priority} href={"/account/business?section="+t.section} className="management-card flex justify-between items-center gap-3"><span>{t.name}</span><span className="font-semibold">{t.quantity}</span></Link>)}</div>:<p className="management-card">No work currently awaiting action.</p>;
+  return tasks.length?<div className="space-y-2">{tasks.map(t=><Link key={t.section+":"+t.name} href={"/account/business?section="+t.section} className="management-card flex justify-between items-center gap-3"><span>{t.name}</span><span className="font-semibold">{t.quantity}</span></Link>)}</div>:<p className="management-card">No work currently awaiting action.</p>;
  }
  const catalogMode=buyer&&section==="catalog";
  const clean=(v:unknown,max:number)=>typeof v==="string"?v.slice(0,max):"";
