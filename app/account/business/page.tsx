@@ -1,4 +1,7 @@
 import Link from "next/link";
+import {Suspense} from "react";
+import {businessNavigation,businessSection} from "@/lib/business/navigation";
+import BusinessSkeleton from "@/app/components/business-skeleton";
 import {redirect} from "next/navigation";
 import {getCurrentAccount} from "@/lib/auth/account";
 import {createClient} from "@/lib/supabase/server";
@@ -6,16 +9,24 @@ import CatalogFilters from "@/app/components/catalog-filters";
 import Business from "@/app/components/business-workspace";
 export const dynamic="force-dynamic";
 type Row={id:string;name:string;[key:string]:unknown};
-export default async function BusinessPage({searchParams}:{searchParams:Promise<{section?:string;start?:string;end?:string;q?:string;category?:string;min?:string;max?:string;after?:string;franchise?:string;size?:string}>}){
+type Params={section?:string;start?:string;end?:string;q?:string;category?:string;min?:string;max?:string;after?:string;franchise?:string;size?:string};
+export default async function BusinessPage({searchParams}:{searchParams:Promise<Params>}){
  const account=await getCurrentAccount();if(!account)redirect("/");
- const admin=account.role==="administrator",buyer=account.role==="buyer";
- const sections=admin?{products:"Products",catalog:"Inventory",relationships:"Suppliers",requests:"Supply requests",quotes:"Quotations",supply:"Receiving",orders:"Orders",cases:"Customer support",summary:"Performance",settings:"Checkout settings"}:buyer?{catalog:"Shop",checkout:"Cart",orders:"My orders",cases:"Support"}:{supply:"Orders",requests:"Requests",quotes:"Quotations",summary:"Performance"};
- const params=await searchParams;const requested=params.section??(admin?"orders":buyer?"catalog":"supply");
+ const params=await searchParams;const section=businessSection(account.role,params.section);
+ return <section className="space-y-4"><h1 className="text-2xl font-semibold">{businessNavigation(account.role)[section]}</h1><Suspense key={section} fallback={<BusinessSkeleton section={section} role={account.role}/>}><BusinessContent role={account.role} section={section} params={params}/></Suspense></section>;
+}
+async function BusinessContent({role,section,params}:{role:string;section:string;params:Params}){
+ const admin=role==="administrator",buyer=role==="buyer";
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const valid=(v:unknown):v is string=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v);
  const period={start:valid(params.start)?params.start:today.slice(0,7)+"-01",end:valid(params.end)?params.end:today};
- const section=Object.hasOwn(sections,requested)?requested:(admin?"orders":buyer?"catalog":"supply");
  const client=await createClient(true);
+ if(section==="queue"){
+  const {data,error}=await client.rpc("merch_work_queue");
+  if(error)return <p role="alert" className="management-card">Unable to load work queue. <Link href="/account/business?section=queue">Try again</Link></p>;
+  const tasks=(data??[]) as {priority:number;section:string;name:string;quantity:number}[];
+  return tasks.length?<div className="space-y-2">{tasks.map(t=><Link key={t.priority} href={"/account/business?section="+t.section} className="management-card flex justify-between items-center gap-3"><span>{t.name}</span><span className="font-semibold">{t.quantity}</span></Link>)}</div>:<p className="management-card">No work currently awaiting action.</p>;
+ }
  const catalogMode=buyer&&section==="catalog";
  const clean=(v:unknown,max:number)=>typeof v==="string"?v.slice(0,max):"";
  const filters={q:clean(params.q,120),category:clean(params.category,100),min:clean(params.min,10),max:clean(params.max,10),franchise:clean(params.franchise,150),size:clean(params.size,100)};
@@ -25,11 +36,10 @@ export default async function BusinessPage({searchParams}:{searchParams:Promise<
  const data=catalogResult?.data as {rows?:Row[];categories?:string[];franchises?:string[];sizes?:string[];next?:unknown}|null;
  const nextParams=new URLSearchParams({section:"catalog",...filters});if(data?.next)nextParams.set("after",JSON.stringify(data.next));
  const [result,products,checkout,summary]=await Promise.all([catalogMode?Promise.resolve({data:data?.rows??[],error:catalogResult?.error??null}):["settings","checkout","summary"].includes(section)?Promise.resolve({data:[],error:null}):section==="cases"?client.rpc("merch_cases"):client.rpc("merch_workspace",{p_section:section}),section==="relationships"&&admin?client.rpc("merch_workspace",{p_section:"catalog"}):Promise.resolve({data:[],error:null}),(section==="settings"||buyer)?client.rpc("merch_checkout_view"):Promise.resolve({data:{},error:null}),section==="summary"?client.rpc("merch_operating_summary",{p_start:period.start,p_end:period.end}):Promise.resolve({data:{},error:null})]);
- return <main className="account-frame space-y-4"><header className="flex flex-wrap items-center justify-between gap-3"><div><p className="brand-mark">Loxada · Merchandise</p><h1 className="text-2xl font-semibold">{sections[section as keyof typeof sections]}</h1></div><Link className="secondary-button" href="/account">Account</Link></header>
- <nav aria-label="Business operations" className="flex flex-wrap gap-2">{Object.entries(sections).map(([id,label])=><Link key={id} href={"/account/business?section="+id} aria-current={section===id?"page":undefined} className={section===id?"primary-button":"secondary-button"}>{label}</Link>)}</nav>
+ return <div className="space-y-4">
  {catalogMode&&<CatalogFilters initial={filters} categories={data?.categories??[]} franchises={data?.franchises??[]} sizes={data?.sizes??[]}/>}
- {result.error||products.error||checkout.error||summary.error?<p role="alert" className="management-card">Unable to load records. <Link href={"/account/business?section="+section} className="underline">Try again</Link></p>:<Business key={section} role={account.role} section={section} rows={result.data as Row[]} catalog={products.data as Row[]} checkout={checkout.data??{}} summary={summary.data??{}} period={period} serverFiltered={catalogMode}/>}
+ {result.error||products.error||checkout.error||summary.error?<p role="alert" className="management-card">Unable to load records. <Link href={"/account/business?section="+section} className="underline">Try again</Link></p>:<Business key={section} role={role} section={section} rows={result.data as Row[]} catalog={products.data as Row[]} checkout={checkout.data??{}} summary={summary.data??{}} period={period} serverFiltered={catalogMode}/>}
  {catalogMode&&Boolean(data?.next)&&!result.error&&<Link className="secondary-button inline-block" href={"/account/business?"+nextParams.toString()}>Next page</Link>}
  {catalogMode&&Boolean(params.after)&&<Link className="secondary-button inline-block" href={"/account/business?"+new URLSearchParams({section:"catalog",...filters}).toString()}>First page</Link>}
- </main>
+ </div>
 }

@@ -1,3 +1,4 @@
+import {cache} from "react";
 import { createClient } from "@/lib/supabase/server";
 import { isRole, type AccountRole } from "@/lib/site";
 
@@ -12,9 +13,9 @@ export async function readCurrentAccount(client: Client): Promise<Account | null
       typeof data.display_name !== "string") return null;
   return { id: data.id, role: data.role, display_name: data.display_name };
 }
-export async function getCurrentAccount(): Promise<Account | null> {
+export const getCurrentAccount=cache(async function(): Promise<Account | null> {
   const client = await createClient(true);
   const { data, error } = await client.auth.getUser();
   if (error || !data.user || data.user.is_anonymous || !data.user.email_confirmed_at) return null;
   return readCurrentAccount(client);
-}
+});
