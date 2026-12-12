@@ -15,6 +15,7 @@ begin
  -- SQL-only reviewed media fixture; rolled back; not a real upload or storage-byte assertion.
  insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at)
  select mid,sku,sku::text||'/'||mid::text||'.png','SQL fixture','image/png','Rollback-only media readiness fixture',(select id from loxada_merch.account where role='administrator' limit 1),clock_timestamp() from (select gen_random_uuid() mid) f;
+ perform public.merch_command('record_product_specification',jsonb_build_object('id',sku,'key',gen_random_uuid(),'specifications','Rollback reviewed variant specification','measurements','20 x 30 cm','evidence','Rollback review of exact variant'));
  offer:=public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',12500));
  perform public.merch_checkout_command('set_shipping','{"postal_code":"4023","cost":5000}');
  perform public.merch_checkout_command('configure_checkout','{"enabled":true,"reservation_minutes":15,"quote_minutes":10}');

@@ -33,6 +33,7 @@ begin
  denied:=false;begin perform public.merch_command('bind_intent',jsonb_build_object('id',intent));exception when raise_exception then denied:=true;end;
  if not denied then raise exception 'binding before mutual acceptance';end if;
  if not exists(select 1 from loxada_link.job j where j.operation='authority.intent' and j.payload->>'intent_id'=intent::text) then raise exception 'outbox job absent';end if;
+ perform public.merch_command('record_product_specification',jsonb_build_object('id',sku,'key',gen_random_uuid(),'specifications','Rollback reviewed variant specification','measurements','20 x 30 cm','evidence','Rollback review of exact variant'));
  denied:=false;begin perform public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',25000));exception when others then denied:=true;end;
  if not denied then raise exception 'unreceived stock published';end if;
 end $$;

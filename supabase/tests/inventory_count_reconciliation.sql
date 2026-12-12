@@ -17,6 +17,7 @@ begin
  select mid,sku,sku::text||'/'||mid::text||'.png','SQL fixture','image/png','Rollback-only media readiness fixture',(select id from loxada_merch.account where role='administrator' limit 1),clock_timestamp() from (select gen_random_uuid() mid) f;
  perform public.merch_inventory_count('record_count',jsonb_build_object('id',sku,'key',c,'revision',0,'quantity',2,'evidence','Rollback count evidence'));
  if not loxada_merch.stock_count_hold(sku) then raise exception 'count hold missing';end if;
+ perform public.merch_command('record_product_specification',jsonb_build_object('id',sku,'key',gen_random_uuid(),'specifications','Rollback reviewed variant specification','measurements','20 x 30 cm','evidence','Rollback review of exact variant'));
  denied:=false;begin perform public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',12500));exception when raise_exception then denied:=true;end;if not denied then raise exception 'held stock offered';end if;
  perform public.merch_inventory_count('reconcile_count_loss',jsonb_build_object('id',c,'evidence','Rollback verified loss'));
  perform public.merch_inventory_count('reconcile_count_loss',jsonb_build_object('id',c,'evidence','Rollback verified loss'));
