@@ -46,9 +46,10 @@ begin
  if not exists(select 1 from loxada_merch.payment_operation where order_id=o and state='confirmed' and money_event_id=m) or (select count(*) from loxada_merch.payment_attempt pa join loxada_merch.payment_operation po on po.id=pa.operation_id where po.order_id=o)<>1 then raise exception 'sandbox confirmation/replay';end if;
  if (select sum(amount_minor) from loxada_merch.money_allocation where event_id=m)<>50000 then raise exception 'allocation mismatch';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
- if not exists(select 1 from jsonb_array_elements(public.merch_work_queue()) w where w->>'name'='Dispatch paid orders' and (w->>'quantity')::int>=1) then raise exception 'paid order absent from work queue';end if;
+ if not exists(select 1 from jsonb_array_elements(public.merch_work_queue()) w where w->>'name'='Pick and pack paid orders' and (w->>'quantity')::int>=1) then raise exception 'paid order absent from work queue';end if;
  perform public.merch_prepare_fulfillment('record_pick',jsonb_build_object('id',o,'line',l.id,'quantity',l.quantity,'evidence','Rollback picked')) from loxada_merch.order_line l where l.order_id=o;
  perform public.merch_prepare_fulfillment('record_pack',jsonb_build_object('id',o,'line',l.id,'quantity',l.quantity,'evidence','Rollback packed')) from loxada_merch.order_line l where l.order_id=o;
+ if not exists(select 1 from jsonb_array_elements(public.merch_work_queue()) w where w->>'name'='Dispatch packed orders' and (w->>'quantity')::int>=1) then raise exception 'packed order absent from dispatch queue';end if;
  perform public.merch_command('dispatch',jsonb_build_object('id',o,'evidence','rollback-only carrier reference'));
  if not exists(select 1 from jsonb_array_elements(public.merch_work_queue()) w where w->>'name'='Confirm dispatched deliveries' and (w->>'quantity')::int>=1) then raise exception 'dispatch absent from queue';end if;
  perform public.merch_command('deliver',jsonb_build_object('id',o,'evidence','rollback-only delivery confirmation'));
