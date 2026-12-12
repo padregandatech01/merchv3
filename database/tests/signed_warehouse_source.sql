@@ -3,13 +3,14 @@ begin;
 do $$
 declare
  au uuid:=gen_random_uuid(); bu uuid:=gen_random_uuid(); su uuid:=gen_random_uuid();
- a uuid; b uuid; s uuid; sku uuid; authz uuid:=gen_random_uuid(); c uuid; r uuid; offer uuid; q uuid; q2 uuid; o uuid; m uuid; sh uuid; n int;
+ a uuid; b uuid; s uuid; pr uuid; sku uuid; authz uuid:=gen_random_uuid(); c uuid; r uuid; offer uuid; q uuid; q2 uuid; o uuid; m uuid; sh uuid; n int;
 begin
  insert into auth.users(id,aud,role,email) values(au,'authenticated','authenticated','staff-'||au||'@example.invalid'),(bu,'authenticated','authenticated','buyer-'||bu||'@example.invalid'),(su,'authenticated','authenticated','supplier-'||su||'@example.invalid');
  insert into loxada_merch.account(auth_id,role,display_name) values(au,'administrator','Lina Mercado') returning id into a;
  insert into loxada_merch.account(auth_id,role,display_name) values(bu,'buyer','Rafael Santos') returning id into b;
  insert into loxada_merch.account(auth_id,role,display_name) values(su,'wholesale_supplier','North Pier Studio') returning id into s;
- insert into loxada_merch.sku(code,name) values('NP-PRINT-A4','North Pier A4 Art Print') returning id into sku;
+ insert into loxada_merch.product(name,category,description,created_by) values('North Pier A4 Art Print','Art prints','Rollback warehouse source fixture',a) returning id into pr;
+ insert into loxada_merch.sku(product_id,code,name,variant_label) values(pr,'NP-PRINT-A4','North Pier A4 Art Print','A4') returning id into sku;
  -- Authority fixture only, authenticated HQ issuance pending.
  insert into loxada_merch.authority_evidence values(authz,s,sku,2,4000,8000,'PHP',repeat('a',64),now()+interval '1 hour');
  c:=loxada_merch.bind_commitment(a,authz,sku,2,4000);
