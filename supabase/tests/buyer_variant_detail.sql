@@ -38,8 +38,16 @@ begin
  denied:=false;begin perform loxada_merch.buyer_product_detail(su,small_sku);exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'supplier buyer detail allowed';end if;
  perform loxada_merch.cart_command(bu,'set_cart',jsonb_build_object('id',small_offer,'quantity',2));
  if loxada_merch.buyer_product_detail(bu,small_sku)->'selected'->>'cart_quantity' is distinct from '2' or loxada_merch.buyer_product_detail(bu,medium_sku)->'selected'->'cart_quantity' is distinct from 'null'::jsonb then raise exception 'cart quantity crossed variant';end if;
+ j:=loxada_merch.buyer_catalog_query(bu,'black','Apparel',null,15000,null,'Fixture franchise','S');
+ if jsonb_array_length(j->'rows')<>1 or j->'rows'->0->>'id' is distinct from small_sku::text then raise exception 'combined variant search/filter mismatch';end if;
+ if jsonb_array_length(loxada_merch.buyer_catalog_query(bu,'black','Apparel',null,25000,null,'Fixture franchise','M')->'rows')<>0 then raise exception 'out of stock SKU listed';end if;
+ update loxada_merch.stock set on_hand=2 where sku_id=medium_sku;
+ if jsonb_array_length(loxada_merch.buyer_catalog_query(bu,'black','Apparel',null,15000,null,'Fixture franchise','M')->'rows')<>0 then raise exception 'cheap S price matched M';end if;
+ j:=loxada_merch.buyer_catalog_query(bu,'black','Apparel',null,25000,null,'Fixture franchise','M');
+ if jsonb_array_length(j->'rows')<>1 or j->'rows'->0->>'id' is distinct from medium_sku::text or j->'rows'->0->>'unit_minor' is distinct from '20000' then raise exception 'eligible exact M not returned';end if;
+ denied:=false;begin perform loxada_merch.buyer_catalog_query(su,'black','Apparel',null,null,null,'','');exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'supplier catalog query allowed';end if;
  update loxada_merch.product_media set withdrawn_at=clock_timestamp() where sku_id=small_sku;
  if loxada_merch.buyer_product_detail(bu,small_sku) is not null or jsonb_array_length(loxada_merch.buyer_product_detail(bu,medium_sku)->'variants')<>1 then raise exception 'withdrawn media still exposed';end if;
 end $test$;
-select 'passed: exact variant price/availability/photos, reviewed specification version and replay, private provenance, cart scope, hidden/withdrawn variants, unique size and role denial' result;
+select 'passed: exact variant price/availability/photos, reviewed specification version and replay, private provenance, cart scope, hidden/withdrawn variants, unique size, combined same-SKU filters and role denial' result;
 rollback;
