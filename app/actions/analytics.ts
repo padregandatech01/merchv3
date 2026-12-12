@@ -4,7 +4,7 @@ import {readCurrentAccount} from "@/lib/auth/account";
 import {revalidatePath} from "next/cache";
 import {sendPacket,type Packet} from "@/lib/integration/transport";
 export type Cell={row:string;column:string;value:string;facts:number;rank:number|null};
-export type Report={analysis?:string;revision_id?:string;captured_at?:string;limitation?:string;details?:{model?:string;forecast_units?:number;forecast_start?:string;forecast_end?:string;selected_mae?:number;moving_average_mae?:number;naive_mae?:number;earlier_start?:string;earlier_end?:string;later_start?:string;later_end?:string;interpretation?:string};recommendation?:{target_units:number;gap_units:number;available_units:number;incoming_units:number;lead_days:number;safety_units:number;pack_size:number;quote_quantity:number;unit_cost_minor:number;options:{budget_id:string;budget_label:string;available_minor:string;quantity:number;cost_minor:string;unmet_units:number;excess_units:number}[]};recommendation_notice?:string;inventory_observed_at?:string;budget_observed_at?:string;measure:string;row:string;column:string;coverage:string;last_applied_at:string|null;staged_events:number;quarantined_events:number;fact_count:number;cells:Cell[]};
+export type Report={review_id?:string;recorded_decision?:string|null;analysis?:string;revision_id?:string;captured_at?:string;limitation?:string;details?:{model?:string;forecast_units?:number;forecast_start?:string;forecast_end?:string;selected_mae?:number;moving_average_mae?:number;naive_mae?:number;earlier_start?:string;earlier_end?:string;later_start?:string;later_end?:string;interpretation?:string};recommendation?:{target_units:number;gap_units:number;available_units:number;incoming_units:number;uncertain_incoming_units?:number;later_incoming_units?:number;lead_days:number;safety_units:number;pack_size:number;quote_quantity:number;unit_cost_minor:number;options:{budget_id:string;budget_label:string;available_minor:string;quantity:number;cost_minor:string;unmet_units:number;excess_units:number}[]};recommendation_notice?:string;inventory_observed_at?:string;budget_observed_at?:string;measure:string;row:string;column:string;coverage:string;last_applied_at:string|null;staged_events:number;quarantined_events:number;fact_count:number;cells:Cell[]};
 export type AnalyticsState={report?:Report;error?:string};
 export async function analyze(_state:AnalyticsState,form:FormData):Promise<AnalyticsState>{
  const query:Record<string,string|number>={};
@@ -43,4 +43,15 @@ export async function analyticsSetup(_state:SetupState,form:FormData):Promise<Se
  }
  return {error:"Invalid action."};
  }catch{return {error:"Unable to save analytical configuration."};}
+}
+export async function decideReplenishment(_state:SetupState,form:FormData):Promise<SetupState>{
+ try{
+ const c=await createClient();const {data,error}=await c.auth.getUser();
+ if(error||!data.user||data.user.is_anonymous||!data.user.email_confirmed_at||(await readCurrentAccount(c))?.role!=="administrator")return {error:"Administrator access required."};
+ const p:Record<string,string>={};for(const key of ["id","decision","rationale","budget_id","terms"]){const v=form.get(key);if(typeof v==="string"&&v.trim())p[key]=v.trim();}
+ if(!p.id||!["accepted","rejected","deferred"].includes(p.decision)||!p.rationale)return {error:"Choose a decision and record the reason."};
+ const r=await c.rpc("merch_decide_replenishment",{p_data:p});
+ if(r.error){const msg=r.error.message;return {error:msg==="replenishment inputs changed; analyze again"?"The inventory, quotation or policy changed. Run the analysis again.":msg==="quotation already linked to a replenishment decision"?"This quotation already has an accepted replenishment decision. Review it in procurement.":msg==="replenishment decision already recorded"?"A decision has already been recorded for this report.":msg==="new quantity requires a revision request"?"Provide the supplier revision requirements.":"Unable to record the decision. Review the current recommendation and try again."};}
+ revalidatePath("/account/business");return {notice:p.decision==="accepted"?"Decision recorded in procurement context. Review the existing quotation or requested revision before seeking authority. No commitment has been made.":"Decision and its rationale recorded."};
+ }catch{return {error:"Unable to record the decision."};}
 }
