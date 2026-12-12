@@ -3,7 +3,7 @@ begin;
 do $$
 declare
  au uuid:=gen_random_uuid(); bu uuid:=gen_random_uuid(); su uuid:=gen_random_uuid();
- a uuid; b uuid; s uuid; sku uuid; prod uuid; media_id uuid:=gen_random_uuid(); authz uuid:=gen_random_uuid(); c uuid; r uuid; offer uuid; q uuid; q2 uuid; o uuid; m uuid; sh uuid; n int;
+ a uuid; b uuid; s uuid; sku uuid; prod uuid; media_id uuid:=gen_random_uuid(); authz uuid:=gen_random_uuid(); c uuid; r uuid; offer uuid; q uuid; q2 uuid; o uuid; m uuid; sh uuid; line_id uuid; n int;
 begin
  insert into auth.users(id,aud,role,email) values(au,'authenticated','authenticated','staff-'||au||'@example.invalid'),(bu,'authenticated','authenticated','buyer-'||bu||'@example.invalid'),(su,'authenticated','authenticated','supplier-'||su||'@example.invalid');
  insert into loxada_merch.account(auth_id,role,display_name) values(au,'administrator','Lina Mercado') returning id into a;
@@ -38,6 +38,9 @@ begin
  begin perform loxada_merch.confirm_sandbox_charge(o,'classroom-order:'||o::text,29999); raise exception 'wrong amount accepted' using errcode='ZX001'; exception when sqlstate 'P0001' then null; end;
  m:=loxada_merch.confirm_sandbox_charge(o,'classroom-order:'||o::text,30000);
  if loxada_merch.confirm_sandbox_charge(o,'classroom-order:'||o::text,30000)<>m then raise exception 'payment replay'; end if;
+ select id into strict line_id from loxada_merch.order_line where order_id=o;
+ perform loxada_merch.prepare_fulfillment(a,'record_pick',jsonb_build_object('id',o,'line',line_id,'quantity',2,'evidence','Rollback-only exact quantity picked'));
+ perform loxada_merch.prepare_fulfillment(a,'record_pack',jsonb_build_object('id',o,'line',line_id,'quantity',2,'evidence','Rollback-only exact quantity packed'));
  if (select count(*) from loxada_merch.money_allocation where event_id=m)<>2 or (select sum(amount_minor) from loxada_merch.money_allocation where event_id=m)<>30000 then raise exception 'wrong allocation'; end if;
  sh:=loxada_merch.dispatch(a,o,'dispatch-1');
  if loxada_merch.dispatch(a,o,'dispatch-1')<>sh then raise exception 'dispatch replay'; end if;
