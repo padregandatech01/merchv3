@@ -3,7 +3,7 @@ begin;
 do $$
 declare
  au uuid:=gen_random_uuid(); bu uuid:=gen_random_uuid(); su uuid:=gen_random_uuid();
- a uuid; b uuid; s uuid; pr uuid; sku uuid; authz uuid:=gen_random_uuid(); c uuid; r uuid; offer uuid; q uuid; q2 uuid; o uuid; m uuid; sh uuid; n int;
+ a uuid; b uuid; s uuid; pr uuid; sku uuid; authz uuid:=gen_random_uuid(); c uuid; r uuid; offer uuid; q uuid; q2 uuid; o uuid; m uuid; sh uuid; media_id uuid; n int;
 begin
  insert into auth.users(id,aud,role,email) values(au,'authenticated','authenticated','staff-'||au||'@example.invalid'),(bu,'authenticated','authenticated','buyer-'||bu||'@example.invalid'),(su,'authenticated','authenticated','supplier-'||su||'@example.invalid');
  insert into loxada_merch.account(auth_id,role,display_name) values(au,'administrator','Lina Mercado') returning id into a;
@@ -15,8 +15,9 @@ begin
  values(gen_random_uuid(),sku,'North Pier Studio','Rollback rights evidence','A4','PH',true,true,true,'Test only',clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',a);
  insert into loxada_merch.sku_specification(id,sku_id,version,specifications,measurements,evidence,reviewed_by)
  values(gen_random_uuid(),sku,1,'A4 archival art print','210 x 297 mm','Rollback reviewed specification',a);
+ media_id:=gen_random_uuid();
  insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at)
- values(gen_random_uuid(),sku,sku::text||'/warehouse-source.png','Rollback reviewed art print','image/png','Rollback reviewed media evidence',a,clock_timestamp());
+ values(media_id,sku,sku::text||'/'||media_id::text||'.png','Rollback reviewed art print','image/png','Rollback reviewed media evidence',a,clock_timestamp());
  -- Authority fixture only, authenticated HQ issuance pending.
  insert into loxada_merch.authority_evidence values(authz,s,sku,2,4000,8000,'PHP',repeat('a',64),now()+interval '1 hour');
  c:=loxada_merch.bind_commitment(a,authz,sku,2,4000);
