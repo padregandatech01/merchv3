@@ -62,6 +62,9 @@ begin
  j:=loxada_merch.buyer_order_detail(bu,o);
  if j->'payment_receipt'->>'amount_minor' is distinct from '51100' or j->'payment_receipt'->>'id' is distinct from m::text or j->'payment_receipt'->>'method' is distinct from 'classroom' or jsonb_array_length(j->'payment_receipt'->'allocations')<>3 or j->>'name' not like '%Original art print%' or j::text like '%Renamed art print%' or j::text like '%Revised print material%' or j::text like '%Private fixture%' or not exists(select 1 from jsonb_array_elements(j->'lines') z where z->'accepted_item'->'specification'->>'measurements'='20 x 30 cm') then raise exception 'historical snapshot or receipt mismatch: %',j;end if;
  if loxada_merch.buyer_order_history(bu,null,null)->'rows'->0->>'name' not like '%Original art print%' then raise exception 'history name changed';end if;
+ denied:=false;begin update loxada_merch.order_line set accepted_item='{}'::jsonb where order_id=o;exception when raise_exception then if sqlerrm='accepted item snapshot immutable' then denied:=true;else raise;end if;end;if not denied then raise exception 'accepted snapshot overwritten';end if;
+ if jsonb_array_length(j->'confirmed_refunds')<>0 then raise exception 'unconfirmed refund shown';end if;
+ if jsonb_array_length(loxada_merch.buyer_order_history(bu,(j->>'accepted_at')::timestamptz,o)->'rows')<>0 then raise exception 'history cursor repeated current order';end if;
 end $$;
-select 'passed: historical accepted product snapshot, unpaid receipt denial, scoped history and verified payment receipt after catalog changes' result;
+select 'passed: historical accepted product snapshot, unpaid receipt denial, scoped history and verified payment receipt after catalog changes, immutable snapshot, cursor boundary and no unconfirmed refund' result;
 rollback;
