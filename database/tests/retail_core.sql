@@ -9,6 +9,10 @@ begin
  insert into loxada_merch.account(auth_id,role,display_name) values(au,'administrator','Lina Mercado') returning id into a;
  insert into loxada_merch.account(auth_id,role,display_name) values(bu,'buyer','Rafael Santos') returning id into b;
  insert into loxada_merch.account(auth_id,role,display_name) values(su,'wholesale_supplier','North Pier Studio') returning id into s;
+ insert into loxada_merch.customer_terms(id,revision,sections,routine_cancel_window,sales_allowed,terms_hash,received_at)
+ values(gen_random_uuid(),1,jsonb_build_object('checkout','Rollback-only approved customer terms','cancellation','Test-only terms'),60,true,encode(sha256(convert_to('rollback-customer-terms','UTF8')),'hex'),clock_timestamp());
+ insert into loxada_merch.routine_cancel_policy(id,window_minutes,per_order_minor,limit_minor,public_terms,valid_from,valid_until,approval_hash,received_at)
+ values(gen_random_uuid(),60,100000,200000,'Rollback-only cancellation policy',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 day',encode(sha256(convert_to('rollback-cancel-policy','UTF8')),'hex'),clock_timestamp());
  insert into loxada_merch.product(name,category,description,created_by) values('North Pier A4 Art Print','Art prints',null,a) returning id into prod;
  insert into loxada_merch.sku(product_id,variant_label,code,name,category,description,rights_reference) values(prod,'Standard','NP-PRINT-A4','North Pier A4 Art Print','Art prints',null,'Rollback-only rights fixture') returning id into sku;
  insert into loxada_merch.sku_rights(id,sku_id,rights_holder,evidence_ref,covered_version,territory,distribution,manufacture,promotion,restrictions,valid_from,valid_to,reviewed_by) values(gen_random_uuid(),sku,'Rollback-only rights holder','Rollback-only rights evidence','Test version','PH',true,true,true,'Test only',clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',a);
