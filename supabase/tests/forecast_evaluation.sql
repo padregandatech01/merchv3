@@ -1,0 +1,32 @@
+begin;
+do $test$
+declare ad uuid;bu uuid;sk uuid;pr uuid;f uuid:=gen_random_uuid();a uuid:=gen_random_uuid();bad uuid:=gen_random_uuid();v uuid:=gen_random_uuid();v2 uuid:=gen_random_uuid();j uuid;q jsonb;fq jsonb;fr jsonb;ar jsonb;st date:=date_trunc('week',clock_timestamp() at time zone 'Asia/Manila')::date-14;en date;issued timestamptz;denied boolean;res jsonb;
+begin
+ en:=st+6;issued:=(st::timestamp+interval '1 hour') at time zone 'Asia/Manila';
+ select id into strict ad from loxada_merch.account where role='administrator' and active limit 1;
+ select id into strict bu from loxada_merch.account where role='buyer' and active limit 1;
+ pr:=loxada_merch.business_command(ad,'create_product',jsonb_build_object('name','Rollback evaluation print','category','Prints','description','Rollback only'));
+ sk:=loxada_merch.business_command(ad,'create_sku',jsonb_build_object('id',pr,'code','rollback-'||gen_random_uuid(),'variant_label','Standard','rights','Rollback rights'));
+ fq:=jsonb_build_object('analysis','predictive','sku',sk,'start',st-112,'end',st-1);
+ fr:=jsonb_build_object('analysis','predictive','measure','fulfilled_units','coverage','reconciled_snapshot','revision_id',gen_random_uuid(),'captured_at',issued-interval '1 hour','start',st-112,'end',st-1,'details',jsonb_build_object('model','last-week naive','forecast_units',200,'forecast_start',st,'forecast_end',en),'cells','[]'::jsonb);
+ j:=loxada_link.enqueue('hq-v3-classroom','analytics.query',f::text,jsonb_build_object('request_id',f));update loxada_link.job set state='done' where id=j;
+ insert into loxada_merch.analytics_request(id,actor_id,grant_revision,job_id,query,query_hash,created_at,expires_at,report,completed_at) select f,ad,session_valid_after,j,fq,encode(sha256(convert_to(fq::text,'UTF8')),'hex'),issued,issued+interval '90 seconds',fr,issued+interval '1 second' from loxada_merch.account where id=ad;
+ j:=loxada_link.enqueue('hq-v3-classroom','analytics.query',v::text,jsonb_build_object('request_id',v));update loxada_link.job set state='done' where id=j;
+ insert into loxada_merch.period_revision(id,period_start,period_end,captured_at,manifest,job_id,reconciled_at) values(v,st,en+1,clock_timestamp(),'{}',j,clock_timestamp());
+ q:=loxada_merch.forecast_evaluation_query(f,v);
+ ar:=jsonb_build_object('measure','fulfilled_units','row','none','column','none','coverage','reconciled_snapshot','revision_id',v,'start',st,'end',en,'fact_count',1,'cells',jsonb_build_array(jsonb_build_object('row','Total','column','Total','value','150','facts',1,'rank',null)));
+ j:=loxada_link.enqueue('hq-v3-classroom','analytics.query',a::text,jsonb_build_object('request_id',a));update loxada_link.job set state='done' where id=j;
+ insert into loxada_merch.analytics_request(id,actor_id,grant_revision,job_id,query,query_hash,expires_at,report,completed_at) select a,ad,session_valid_after,j,q,encode(sha256(convert_to(q::text,'UTF8')),'hex'),clock_timestamp()+interval '90 seconds',ar,clock_timestamp() from loxada_merch.account where id=ad;
+ denied:=false;begin perform loxada_merch.record_forecast_evaluation(bu,f,v,a);exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'buyer evaluated forecast';end if;
+ res:=loxada_merch.record_forecast_evaluation(ad,f,v,a);if res->>'absolute_error' is distinct from '50.00' or res->>'delivered_units' is distinct from '150' then raise exception 'forecast error mismatch %',res;end if;
+ if loxada_merch.record_forecast_evaluation(ad,f,v,a) is distinct from res then raise exception 'evaluation replay changed';end if;
+ j:=loxada_link.enqueue('hq-v3-classroom','analytics.query',bad::text,jsonb_build_object('request_id',bad));update loxada_link.job set state='done' where id=j;
+ insert into loxada_merch.analytics_request(id,actor_id,grant_revision,job_id,query,query_hash,expires_at,report,completed_at) select bad,ad,session_valid_after,j,q,encode(sha256(convert_to(q::text,'UTF8')),'hex'),clock_timestamp()+interval '90 seconds',ar||jsonb_build_object('coverage','unreconciled'),clock_timestamp() from loxada_merch.account where id=ad;
+ denied:=false;begin perform loxada_merch.record_forecast_evaluation(ad,f,v,bad);exception when raise_exception then if sqlerrm='verified matching actual report required' then denied:=true;else raise;end if;end;if not denied then raise exception 'unreconciled actual accepted';end if;
+ j:=loxada_link.enqueue('hq-v3-classroom','analytics.query',v2::text,jsonb_build_object('request_id',v2));update loxada_link.job set state='done' where id=j;
+ insert into loxada_merch.period_revision(id,period_start,period_end,captured_at,manifest,job_id,reconciled_at) values(v2,st,en+1,clock_timestamp(),'{}',j,clock_timestamp());
+ denied:=false;begin perform loxada_merch.record_forecast_evaluation(ad,f,v2,a);exception when raise_exception then if sqlerrm='verified matching actual report required' then denied:=true;else raise;end if;end;if not denied then raise exception 'different revision accepted';end if;
+ if (select count(*) from loxada_merch.forecast_evaluation where forecast_request_id=f)<>1 or (select report from loxada_merch.analytics_request where id=f) is distinct from fr then raise exception 'original forecast evidence altered';end if;
+end $test$;
+select 'passed: 200 forecast / 150 delivered / 50 absolute error; immutable replay, unreconciled and revision mismatch denied, buyer denied' result;
+rollback;
