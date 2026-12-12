@@ -14,11 +14,11 @@ import Business from "@/app/components/business-workspace";
 import QuarantineWorkspace from "@/app/components/quarantine-workspace";
 export const dynamic="force-dynamic";
 type Row={id:string;name:string;[key:string]:unknown};
-type Params={closed?:string;plan_sku?:string;section?:string;start?:string;end?:string;q?:string;category?:string;min?:string;max?:string;after?:string;franchise?:string;size?:string;sku?:string;origin?:string};
+type Params={closed?:string;plan_sku?:string;section?:string;start?:string;end?:string;q?:string;category?:string;min?:string;max?:string;after?:string;franchise?:string;size?:string;sku?:string;origin?:string;order?:string;order_at?:string;order_after?:string};
 export default async function BusinessPage({searchParams}:{searchParams:Promise<Params>}){
  const account=await getCurrentAccount();if(!account)redirect("/");
  const params=await searchParams;const section=businessSection(account.role,params.section);
- return <section className="space-y-4"><h1 className="text-2xl font-semibold">{businessNavigation(account.role)[section]}</h1><Suspense key={section} fallback={<BusinessSkeleton section={section==="catalog"&&account.role==="buyer"&&params.sku?"catalog-detail":section} role={account.role}/>}><BusinessContent role={account.role} section={section} params={params}/></Suspense></section>;
+ return <section className="space-y-4"><h1 className="text-2xl font-semibold">{businessNavigation(account.role)[section]}</h1><Suspense key={section} fallback={<BusinessSkeleton section={section==="catalog"&&account.role==="buyer"&&params.sku?"catalog-detail":section==="orders"&&account.role==="buyer"?(params.order?"buyer-order-detail":"buyer-order-history"):section} role={account.role}/>}><BusinessContent role={account.role} section={section} params={params}/></Suspense></section>;
 }
 async function BusinessContent({role,section,params}:{role:string;section:string;params:Params}){
  const admin=role==="administrator",buyer=role==="buyer";
@@ -39,6 +39,24 @@ async function BusinessContent({role,section,params}:{role:string;section:string
   if(error)return <p role="alert" className="management-card">Unable to load work queue. <Link href="/account/business?section=queue">Try again</Link></p>;
   const tasks=(data??[]) as {priority:number;section:string;name:string;quantity:number}[];
   return tasks.length?<div className="space-y-2">{tasks.map(t=><Link key={t.section+":"+t.name} href={"/account/business?section="+t.section} className="management-card flex justify-between items-center gap-3"><span>{t.name}</span><span className="font-semibold">{t.quantity}</span></Link>)}</div>:<p className="management-card">No work currently awaiting action.</p>;
+ }
+ if(buyer&&section==="orders"){
+  const uuid=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+  const date=(v:unknown):v is string=>typeof v==="string"&&v.length<50&&Number.isFinite(Date.parse(v));
+  const base="/account/business?section=orders",history=new URLSearchParams({section:"orders"});if(date(params.order_at)&&uuid(params.order_after)){history.set("order_at",params.order_at);history.set("order_after",params.order_after);}
+  const historyHref="/account/business?"+history.toString();
+  if(params.order){
+   if(!uuid(params.order))return <p className="management-card">Order not available. <Link href={historyHref}>Back to orders</Link></p>;
+   const [result,checkout]=await Promise.all([client.rpc("merch_buyer_orders",{p_order:params.order}),client.rpc("merch_checkout_view")]);
+   if(result.error||checkout.error)return <p role="alert" className="management-card">Unable to load order. <Link href={historyHref+"&order="+params.order} className="underline">Try again</Link></p>;
+   if(!result.data)return <p className="management-card">Order not available. <Link href={historyHref}>Back to orders</Link></p>;
+   return <div className="space-y-3"><Link className="underline text-sm" href={historyHref}>Back to orders</Link><Business key={params.order} role={role} section="orders" rows={[result.data as Row]} catalog={[]} checkout={checkout.data??{}} summary={{}} period={period} serverFiltered/></div>;
+  }
+  const result=await client.rpc("merch_buyer_orders",date(params.order_at)&&uuid(params.order_after)?{p_after:params.order_at,p_after_id:params.order_after}:{});
+  if(result.error)return <p className="management-card" role="alert">Unable to load orders. <Link href={historyHref} className="underline">Try again</Link></p>;
+  const orders=result.data as {rows:{id:string;name:string;state:string;accepted_at:string;total_minor:number;quantity:number}[];next:{at:string;id:string}|null};
+  const stateLabel:Record<string,string>={awaiting_payment:"Awaiting payment",paid:"Paid",dispatched:"Dispatched",delivered:"Delivered",cancelled:"Cancelled",expired:"Expired"};
+  return <div className="space-y-3">{!orders.rows.length?<p className="management-card">No orders on this page.</p>:orders.rows.map(o=><Link key={o.id} className="management-card flex flex-wrap justify-between gap-3" href={historyHref+"&order="+o.id}><div className="min-w-0 space-y-1"><p className="font-medium break-words">{o.name}</p><p className="text-sm">{new Date(o.accepted_at).toLocaleString("en-PH",{timeZone:"Asia/Manila"})} · {o.quantity} units</p><p className="text-sm">{stateLabel[o.state]??o.state.replaceAll("_"," ")}</p></div><div className="text-right"><p className="font-semibold">{new Intl.NumberFormat("en-PH",{style:"currency",currency:"PHP"}).format(o.total_minor/100)}</p><p className="text-sm underline">View order</p></div></Link>)}<div className="flex gap-2">{history.has("order_at")&&<Link href={base} className="secondary-button">Newest orders</Link>}{orders.next&&<Link href={base+"&order_at="+encodeURIComponent(orders.next.at)+"&order_after="+orders.next.id} className="secondary-button">Older orders</Link>}</div></div>;
  }
  const catalogMode=buyer&&section==="catalog";
  const clean=(v:unknown,max:number)=>typeof v==="string"?v.slice(0,max):"";
