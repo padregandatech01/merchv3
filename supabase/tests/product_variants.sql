@@ -14,10 +14,12 @@ begin
  -- SQL-only reviewed media fixture; rolled back; not a real upload or storage-byte assertion.
  insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at)
  select mid,s1,s1::text||'/'||mid::text||'.png','SQL fixture','image/png','Rollback-only media readiness fixture',(select id from loxada_merch.account where role='administrator' limit 1),clock_timestamp() from (select gen_random_uuid() mid) f;
+ perform public.merch_command('record_product_specification',jsonb_build_object('id',s1,'key',gen_random_uuid(),'specifications','Rollback reviewed variant specification','measurements','20 x 30 cm','evidence','Rollback review of exact variant'));
  perform public.merch_command('publish_offer',jsonb_build_object('id',s1,'cost',10000));
  -- SQL-only reviewed media fixture; rolled back; not a real upload or storage-byte assertion.
  insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at)
  select mid,s2,s2::text||'/'||mid::text||'.png','SQL fixture','image/png','Rollback-only media readiness fixture',(select id from loxada_merch.account where role='administrator' limit 1),clock_timestamp() from (select gen_random_uuid() mid) f;
+ perform public.merch_command('record_product_specification',jsonb_build_object('id',s2,'key',gen_random_uuid(),'specifications','Rollback reviewed variant specification','measurements','20 x 30 cm','evidence','Rollback review of exact variant'));
  perform public.merch_command('publish_offer',jsonb_build_object('id',s2,'cost',20000));
  perform set_config('request.jwt.claims',jsonb_build_object('sub',buyer.auth_id,'session_id',buyer.sid,'role','authenticated')::text,true);
  res:=public.merch_catalog_v2('','Clothing',null,15000,null,'Original universe','M');

@@ -12,6 +12,7 @@ begin
  insert into loxada_merch.stock(sku_id,on_hand) values(sku,2);
  insert into loxada_merch.inventory_cost_pool(sku_id,quantity,value_minor) values(sku,2,16000);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
+ perform public.merch_command('record_product_specification',jsonb_build_object('id',sku,'key',gen_random_uuid(),'specifications','Rollback reviewed variant specification','measurements','20 x 30 cm','evidence','Rollback review of exact variant'));
  offer:=public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',12500));
  perform public.merch_checkout_command('set_shipping','{"postal_code":"4023","cost":5000}');
  perform public.merch_checkout_command('configure_checkout','{"enabled":true,"reservation_minutes":15,"quote_minutes":10}');

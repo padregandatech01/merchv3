@@ -44,6 +44,7 @@ begin
  if loxada_merch.procurement_scope_hash(intent)<>h then raise exception 'unchanged scope different hash';end if;
  perform public.merch_rights_command('revoke_rights',jsonb_build_object('id',rid,'evidence','Rollback revocation'));
  if loxada_merch.procurement_scope_hash(intent) is not null then raise exception 'revoked rights remain eligible';end if;
+ perform public.merch_command('record_product_specification',jsonb_build_object('id',sku,'key',gen_random_uuid(),'specifications','Rollback reviewed variant specification','measurements','20 x 30 cm','evidence','Rollback review of exact variant'));
  denied:=false;begin perform public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',25000));exception when others then denied:=true;end;
  if not denied then raise exception 'unreceived stock published';end if;
 end $$;

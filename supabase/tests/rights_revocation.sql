@@ -10,6 +10,7 @@ begin
  pid:=public.merch_command('create_product','{"name":"Rollback original item","category":"Art"}');
  sku:=public.merch_command('create_sku',jsonb_build_object('id',pid,'code','rollback-'||gen_random_uuid(),'variant_label','Standard','rights','reference alone'));
  insert into loxada_merch.stock(sku_id,on_hand) values(sku,3);
+ perform public.merch_command('record_product_specification',jsonb_build_object('id',sku,'key',gen_random_uuid(),'specifications','Rollback reviewed variant specification','measurements','20 x 30 cm','evidence','Rollback review of exact variant'));
  begin perform public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',10000));exception when raise_exception then blocked:=true;end;
  if not blocked then raise exception 'reference-only offer accepted';end if;
  perform public.merch_rights_command('record_rights',jsonb_build_object('key',rid,'id',sku,'holder','Rollback fixture','evidence','Rollback-only evidence','covered_version','Test edition','distribution',true,'manufacture',false,'promotion',true,'restrictions','Test only','valid_from',clock_timestamp()-interval '1 day','valid_to',clock_timestamp()+interval '1 day'));
