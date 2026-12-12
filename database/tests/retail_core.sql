@@ -37,7 +37,7 @@ begin
  begin perform loxada_merch.dispatch(a,o,'dispatch-before-paid'); raise exception 'unpaid dispatch accepted' using errcode='ZX001'; exception when sqlstate 'P0001' then null; end;
  begin perform loxada_merch.confirm_sandbox_charge(o,'classroom-order:'||o::text,29999); raise exception 'wrong amount accepted' using errcode='ZX001'; exception when sqlstate 'P0001' then null; end;
  m:=loxada_merch.confirm_sandbox_charge(o,'classroom-order:'||o::text,30000);
- if loxada_merch.confirm_sandbox_charge(o,'charge-1',30000)<>m then raise exception 'payment replay'; end if;
+ if loxada_merch.confirm_sandbox_charge(o,'classroom-order:'||o::text,30000)<>m then raise exception 'payment replay'; end if;
  if (select count(*) from loxada_merch.money_allocation where event_id=m)<>2 or (select sum(amount_minor) from loxada_merch.money_allocation where event_id=m)<>30000 then raise exception 'wrong allocation'; end if;
  sh:=loxada_merch.dispatch(a,o,'dispatch-1');
  if loxada_merch.dispatch(a,o,'dispatch-1')<>sh then raise exception 'dispatch replay'; end if;
