@@ -6,6 +6,7 @@ import {redirect} from "next/navigation";
 import {getCurrentAccount} from "@/lib/auth/account";
 import {createClient} from "@/lib/supabase/server";
 import CatalogFilters from "@/app/components/catalog-filters";
+import {CatalogShop,BuyerProduct,type CatalogRow,type ProductDetail} from "@/app/components/buyer-product";
 import WarehouseAnalytics from "@/app/components/warehouse-analytics";
 import SupplierPerformance from "@/app/components/supplier-performance";
 import FinanceWorkspace from "@/app/components/finance-workspace";
@@ -13,11 +14,11 @@ import Business from "@/app/components/business-workspace";
 import QuarantineWorkspace from "@/app/components/quarantine-workspace";
 export const dynamic="force-dynamic";
 type Row={id:string;name:string;[key:string]:unknown};
-type Params={closed?:string;plan_sku?:string;section?:string;start?:string;end?:string;q?:string;category?:string;min?:string;max?:string;after?:string;franchise?:string;size?:string};
+type Params={closed?:string;plan_sku?:string;section?:string;start?:string;end?:string;q?:string;category?:string;min?:string;max?:string;after?:string;franchise?:string;size?:string;sku?:string;origin?:string};
 export default async function BusinessPage({searchParams}:{searchParams:Promise<Params>}){
  const account=await getCurrentAccount();if(!account)redirect("/");
  const params=await searchParams;const section=businessSection(account.role,params.section);
- return <section className="space-y-4"><h1 className="text-2xl font-semibold">{businessNavigation(account.role)[section]}</h1><Suspense key={section} fallback={<BusinessSkeleton section={section} role={account.role}/>}><BusinessContent role={account.role} section={section} params={params}/></Suspense></section>;
+ return <section className="space-y-4"><h1 className="text-2xl font-semibold">{businessNavigation(account.role)[section]}</h1><Suspense key={section} fallback={<BusinessSkeleton section={section==="catalog"&&account.role==="buyer"&&params.sku?"catalog-detail":section} role={account.role}/>}><BusinessContent role={account.role} section={section} params={params}/></Suspense></section>;
 }
 async function BusinessContent({role,section,params}:{role:string;section:string;params:Params}){
  const admin=role==="administrator",buyer=role==="buyer";
@@ -44,9 +45,13 @@ async function BusinessContent({role,section,params}:{role:string;section:string
  const filters={q:clean(params.q,120),category:clean(params.category,100),min:clean(params.min,10),max:clean(params.max,10),franchise:clean(params.franchise,150),size:clean(params.size,100)};
  const minor=(v:string)=>/^\d{1,7}(\.\d{1,2})?$/.test(v)?Math.round(Number(v)*100):null;
  let cursor:unknown=null;try{if(typeof params.after==="string"&&params.after.length<1200)cursor=JSON.parse(params.after)}catch{}
+ const browseParams=new URLSearchParams({section:"catalog"});Object.entries(filters).forEach(([k,v])=>{if(v)browseParams.set(k,v)});if(cursor&&typeof params.after==="string")browseParams.set("after",params.after);
+ const browseHref="/account/business?"+browseParams.toString();
+ if(catalogMode&&params.sku){const validId=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);if(!validId(params.sku))return <p className="management-card">Product unavailable. <Link href={browseHref}>Back to products</Link></p>;const detail=await client.rpc("merch_product_detail",{p_sku:params.sku});if(detail.error)return <p role="alert" className="management-card">Unable to load product. <Link href={browseHref+"&sku="+params.sku}>Try again</Link> · <Link href={browseHref}>Back to products</Link></p>;if(!detail.data)return <p className="management-card">This variant is no longer offered. <Link href={browseHref}>Back to products</Link></p>;return <BuyerProduct product={detail.data as ProductDetail} browseHref={browseHref} origin={validId(params.origin)?params.origin:params.sku}/>;}
  const catalogResult=catalogMode?await client.rpc("merch_catalog_v2",{p_search:filters.q,p_category:filters.category,p_min_minor:minor(filters.min),p_max_minor:minor(filters.max),p_cursor:cursor,p_franchise:filters.franchise,p_size:filters.size}):null;
  const data=catalogResult?.data as {rows?:Row[];categories?:string[];franchises?:string[];sizes?:string[];next?:unknown}|null;
  const nextParams=new URLSearchParams({section:"catalog",...filters});if(data?.next)nextParams.set("after",JSON.stringify(data.next));
+ if(catalogMode)return <div className="space-y-4"><CatalogFilters initial={filters} categories={data?.categories??[]} franchises={data?.franchises??[]} sizes={data?.sizes??[]}/>{catalogResult?.error?<p role="alert" className="management-card">Unable to load products. <Link href={browseHref} className="underline">Try again</Link></p>:<CatalogShop rows={(data?.rows??[]) as unknown as CatalogRow[]} browseHref={browseHref} filtered={Object.values(filters).some(Boolean)}/>}<div className="flex gap-2">{Boolean(params.after)&&<Link className="secondary-button" href={"/account/business?"+new URLSearchParams({section:"catalog",...filters}).toString()}>First page</Link>}{Boolean(data?.next)&&!catalogResult?.error&&<Link className="secondary-button" href={"/account/business?"+nextParams.toString()}>Next page</Link>}</div></div>;
  const [result,products,checkout,summary]=await Promise.all([catalogMode?Promise.resolve({data:data?.rows??[],error:catalogResult?.error??null}):["settings","checkout","summary"].includes(section)?Promise.resolve({data:[],error:null}):section==="rights"?client.rpc("merch_rights_workspace"):section==="cases"?client.rpc("merch_cases"):client.rpc("merch_workspace",{p_section:section}),section==="relationships"&&admin?client.rpc("merch_workspace",{p_section:"catalog"}):Promise.resolve({data:[],error:null}),(section==="settings"||buyer)?client.rpc("merch_checkout_view"):Promise.resolve({data:{},error:null}),section==="summary"?client.rpc("merch_operating_summary",{p_start:period.start,p_end:period.end}):Promise.resolve({data:{},error:null})]);
  const disputeResult=section==="settlement"&&!result.error?await client.rpc("merch_supplier_disputes",{p_payables:(Array.isArray(result.data)?result.data as Row[]:[]).map(r=>r.id)}):null;
  return <div className="space-y-4">
