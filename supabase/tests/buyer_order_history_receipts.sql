@@ -16,6 +16,8 @@ begin
  insert into loxada_merch.stock(sku_id,on_hand) values(sku2,1);
 
  insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at) select mid,sk,sk::text||'/'||mid::text||'.png','SQL fixture','image/png','Rollback media fixture',ad,clock_timestamp() from (select gen_random_uuid() mid,sku sk union all select gen_random_uuid(),sku2) f;
+ perform loxada_merch.record_product_specification(ad,jsonb_build_object('id',sku,'key',k,'specifications','Original print material','measurements','20 x 30 cm','evidence','Private fixture'));
+ perform loxada_merch.record_product_specification(ad,jsonb_build_object('id',sku2,'key',gen_random_uuid(),'specifications','Rollback stand specification','evidence','Rollback review'));
  insert into loxada_merch.offer(sku_id,unit_minor,currency,effective_from) values(sku,12500,'PHP',clock_timestamp()-interval '1 minute') returning id into old_offer;
  insert into loxada_merch.offer(sku_id,unit_minor,currency,effective_from) values(sku2,20000,'PHP',clock_timestamp()-interval '1 minute') returning id into offer2;
  insert into loxada_merch.shipping_rate(postal_code,amount_minor,enabled) values('4023',5000,true) on conflict(postal_code) do update set amount_minor=5000,enabled=true;
@@ -45,7 +47,6 @@ begin
  if loxada_merch.cart_quote_issue(q4) is not null then raise exception 'valid refreshed quote rejected';end if;
  if exists(select 1 from loxada_merch.stock where sku_id in(sku,sku2) and reserved<>0) then raise exception 'review reserved stock';end if;
  denied:=false;begin perform loxada_merch.cart_command(ad,'remove_cart',jsonb_build_object('id',sku));exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'administrator cart allowed';end if;
- perform loxada_merch.record_product_specification(ad,jsonb_build_object('id',sku,'key',k,'specifications','Original print material','measurements','20 x 30 cm','evidence','Private fixture'));
  o:=loxada_merch.accept_checkout(bu,q4,'rollback-current');
  j:=loxada_merch.buyer_order_detail(bu,o);
  if j->'payment_receipt' is distinct from 'null'::jsonb or j->>'state' is distinct from 'awaiting_payment' then raise exception 'unpaid order receipt exposed';end if;
