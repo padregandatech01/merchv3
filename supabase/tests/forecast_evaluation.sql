@@ -1,6 +1,6 @@
 begin;
 do $test$
-declare ad uuid;bu uuid;sk uuid;pr uuid;f uuid:=gen_random_uuid();a uuid:=gen_random_uuid();bad uuid:=gen_random_uuid();v uuid:=gen_random_uuid();v2 uuid:=gen_random_uuid();j uuid;q jsonb;fq jsonb;fr jsonb;ar jsonb;st date:=date_trunc('week',clock_timestamp() at time zone 'Asia/Manila')::date-14;en date;issued timestamptz;denied boolean;res jsonb;
+declare ad uuid;bu uuid;sk uuid;pr uuid;f uuid:=gen_random_uuid();a uuid:=gen_random_uuid();bad uuid:=gen_random_uuid();v uuid:=gen_random_uuid();v2 uuid:=gen_random_uuid();a2 uuid:=gen_random_uuid();j uuid;q jsonb;fq jsonb;fr jsonb;ar jsonb;st date:=date_trunc('week',clock_timestamp() at time zone 'Asia/Manila')::date-14;en date;issued timestamptz;denied boolean;res jsonb;
 begin
  en:=st+6;issued:=(st::timestamp+interval '1 hour') at time zone 'Asia/Manila';
  select id into strict ad from loxada_merch.account where role='administrator' and active limit 1;
@@ -26,7 +26,16 @@ begin
  j:=loxada_link.enqueue('hq-v3-classroom','analytics.query',v2::text,jsonb_build_object('request_id',v2));update loxada_link.job set state='done' where id=j;
  insert into loxada_merch.period_revision(id,period_start,period_end,captured_at,manifest,job_id,reconciled_at) values(v2,st,en+1,clock_timestamp(),'{}',j,clock_timestamp());
  denied:=false;begin perform loxada_merch.record_forecast_evaluation(ad,f,v2,a);exception when raise_exception then if sqlerrm='verified matching actual report required' then denied:=true;else raise;end if;end;if not denied then raise exception 'different revision accepted';end if;
- if (select count(*) from loxada_merch.forecast_evaluation where forecast_request_id=f)<>1 or (select report from loxada_merch.analytics_request where id=f) is distinct from fr then raise exception 'original forecast evidence altered';end if;
+ if (select count(*) from loxada_merch.forecast_evaluation where forecast_request_id=f)<>1 then raise exception 'invalid original evaluation count';end if;
+ q:=loxada_merch.forecast_evaluation_query(f,v2);
+ ar:=ar||jsonb_build_object('revision_id',v2,'fact_count',0,'cells','[]'::jsonb);
+ j:=loxada_link.enqueue('hq-v3-classroom','analytics.query',a2::text,jsonb_build_object('request_id',a2));update loxada_link.job set state='done' where id=j;
+ insert into loxada_merch.analytics_request(id,actor_id,grant_revision,job_id,query,query_hash,expires_at,report,completed_at) select a2,ad,session_valid_after,j,q,encode(sha256(convert_to(q::text,'UTF8')),'hex'),clock_timestamp()+interval '90 seconds',ar,clock_timestamp() from loxada_merch.account where id=ad;
+ res:=loxada_merch.record_forecast_evaluation(ad,f,v2,a2);
+ if res->>'delivered_units' is distinct from '0' or res->>'absolute_error' is distinct from '200.00' then raise exception 'verified empty period mismatch %',res;end if;
+ perform set_config('request.jwt.claims',(select jsonb_build_object('sub',a.auth_id,'session_id',s.id,'role','authenticated','is_anonymous',false)::text from loxada_merch.account a join auth.sessions s on s.user_id=a.auth_id where a.id=ad and s.created_at>=a.session_valid_after and (s.not_after is null or s.not_after>statement_timestamp()) order by s.created_at desc limit 1),true);
+ if not exists(select 1 from jsonb_array_elements(public.merch_analytics_inputs()->'forecasts') x where x->>'id'=f::text and jsonb_array_length(x->'evaluations')=2) then raise exception 'forecast history projection missing';end if;
+ if (select count(*) from loxada_merch.forecast_evaluation where forecast_request_id=f)<>2 or (select report from loxada_merch.analytics_request where id=f) is distinct from fr then raise exception 'original forecast evidence altered';end if;
 end $test$;
-select 'passed: 200 forecast / 150 delivered / 50 absolute error; immutable replay, unreconciled and revision mismatch denied, buyer denied' result;
+select 'passed: 200 forecast / 150 delivered / 50 absolute error; immutable replay, unreconciled and revision mismatch denied, buyer denied; verified zero, restated revision and history projection' result;
 rollback;
