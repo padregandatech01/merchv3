@@ -59,9 +59,11 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
  if public.merch_replacement_command('offer_shortfall_replacement',jsonb_build_object('id',replacement_key,'key',gen_random_uuid(),'quantity',1,'evidence','Current replacement policy permits same-item remedy; exact stock verified'))<>replacement_key then raise exception 'shortfall replacement offer missing';end if;
  if not exists(select 1 from loxada_merch.replacement_step where replacement_id=replacement_key and action='offer' and quantity=1) then raise exception 'replacement offer evidence missing';end if;
+ if public.merch_replacement_command('offer_shortfall_replacement',jsonb_build_object('id',replacement_key,'key',gen_random_uuid(),'quantity',1,'evidence','Current replacement policy permits same-item remedy; exact stock verified'))<>replacement_key then raise exception 'shortfall replacement offer replay';end if;
  blocked:=false;begin perform public.merch_shortfall_command('propose_shortfall_refund',jsonb_build_object('id',o,'key',proposal,'line',shortfall_line_key,'evidence','Conflicting refund while replacement active'));exception when raise_exception then blocked:=true;end;
  if not blocked then raise exception 'duplicate refund allowed while replacement active';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ if not exists(select 1 from jsonb_array_elements(public.merch_cases()) c cross join lateral jsonb_array_elements(c->'replacements') rp where c->>'id'=case_key::text and rp->>'id'=replacement_key::text and rp->>'shortfall_line_id'=shortfall_line_key::text and rp->>'offer_evidence' like '%same-item%') then raise exception 'buyer replacement offer not visible';end if;
  perform public.merch_replacement_command('accept',jsonb_build_object('id',replacement_key,'evidence','Buyer accepts the exact no-charge same-item replacement'));
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
  perform public.merch_replacement_command('allocate',jsonb_build_object('id',replacement_key,'evidence','Exact available replacement stock allocated'));
@@ -84,5 +86,5 @@ begin
  if not exists(select 1 from loxada_merch.customer_case where id=case_key and state='resolved') or not exists(select 1 from loxada_merch.replacement_case_resolution where case_id=case_key and buyer_id=(select id from loxada_merch.account where role='buyer')) then raise exception 'buyer did not acknowledge completed replacement remedy';end if;
 
 end $$;
-select 'passed: frozen permanent shortfall, exact value/cost allocation, missing unit refund proposal, premature closure denied' result;
+select 'passed: buyer-requested same-item replacement, admin offer, acceptance, stock/cost movement, receipt, shortfall closure and buyer acknowledgement without new sale or charge' result;
 rollback;
