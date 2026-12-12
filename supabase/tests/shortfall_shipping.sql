@@ -1,6 +1,6 @@
 begin;
 do $$
-declare a record; b record; sku uuid; offer uuid; q uuid:=gen_random_uuid(); o uuid; m uuid; cs uuid:=gen_random_uuid(); blocked boolean:=false;line_key uuid;ret uuid:=gen_random_uuid();proposal uuid:=gen_random_uuid();
+declare a record; b record; sku uuid; offer uuid; q uuid:=gen_random_uuid(); o uuid; m uuid; cs uuid:=gen_random_uuid(); blocked boolean:=false;line_key uuid;ret uuid:=gen_random_uuid();proposal uuid:=gen_random_uuid();review0 uuid:=gen_random_uuid();review1 uuid:=gen_random_uuid();review2 uuid:=gen_random_uuid();
 begin
  -- Rollback-only validated customer terms fixture; no commercial policy created.
  perform loxada_link.receive_customer_terms('hq-v3-classroom',p||jsonb_build_object('terms_hash',encode(sha256(convert_to(p::text,'UTF8')),'hex'))) from (select jsonb_build_object('terms_id',gen_random_uuid(),'revision',1,'sections',jsonb_build_object('cancellation','Rollback cancellation','returns','Rollback returns','replacements','Rollback replacements','refunds','Rollback refunds','delivery','Rollback delivery','warranty','Rollback warranty'),'routine_cancel_window',null,'sales_allowed',true) p) fixture;
@@ -48,10 +48,17 @@ begin
  blocked:=false;begin perform public.merch_shortfall_command('complete_permanent_shortfall',jsonb_build_object('id',o,'evidence','Rollback-only attempted final closure'));exception when raise_exception then blocked:=true;end;
  if not blocked or exists(select 1 from loxada_merch.delivery_shortfall where order_id=o and completed_at is not null) or not exists(select 1 from loxada_merch.customer_order where id=o and state='dispatched') then raise exception 'premature closure';end if;
  if not exists(select 1 from jsonb_array_elements(public.merch_workspace('orders')) x where x->>'id'=o::text and x->'shortfall'->'lines'->0->>'missing_quantity'='1') then raise exception 'missing shortfall projection';end if;
- perform public.merch_shortfall_command('review_shortfall_shipping',jsonb_build_object('id',o,'key',gen_random_uuid(),'cost',5000,'evidence','Rollback-only shipping remedy evidence'));
- if not exists(select 1 from loxada_merch.shortfall_shipping_review ss join loxada_merch.refund_proposal pr on pr.id=ss.proposal_id where ss.order_id=o and ss.amount_minor=5000 and pr.order_line_id is null) then raise exception 'shipping remedy missing';end if;
- blocked:=false;begin perform public.merch_shortfall_command('review_shortfall_shipping',jsonb_build_object('id',o,'key',gen_random_uuid(),'cost',0,'evidence','Duplicate review'));exception when raise_exception then blocked:=true;end;
- if not blocked then raise exception 'duplicate active shipping review';end if;
+ perform public.merch_shortfall_command('review_shortfall_shipping',jsonb_build_object('id',o,'key',review0,'cost',0,'evidence','Rollback-only initial no-shipping-refund policy assessment'));
+ if not exists(select 1 from loxada_merch.shortfall_shipping_review ss where ss.id=review0 and ss.order_id=o and ss.amount_minor=0 and ss.proposal_id is null and ss.revision=1 and ss.supersedes_id is null) then raise exception 'initial zero shipping policy assessment missing';end if;
+ perform public.merch_shortfall_command('review_shortfall_shipping',jsonb_build_object('id',o,'key',review1,'cost',5000,'evidence','Rollback-only corrected shipping remedy evidence'));
+ if not exists(select 1 from loxada_merch.shortfall_shipping_review ss join loxada_merch.refund_proposal pr on pr.id=ss.proposal_id where ss.id=review1 and ss.order_id=o and ss.amount_minor=5000 and ss.revision=2 and ss.supersedes_id=review0 and pr.order_line_id is null) then raise exception 'shipping remedy revision missing';end if;
+ blocked:=false;begin perform public.merch_shortfall_command('review_shortfall_shipping',jsonb_build_object('id',o,'key',gen_random_uuid(),'cost',0,'evidence','Duplicate review while refund awaits review'));exception when raise_exception then blocked:=true;end;
+ if not blocked then raise exception 'active shipping refund revision was allowed';end if;
+ update loxada_merch.refund_proposal set state='withdrawn' where id=review1;
+ perform public.merch_shortfall_command('review_shortfall_shipping',jsonb_build_object('id',o,'key',review2,'cost',0,'evidence','Rollback-only corrected zero shipping remedy after declined proposal'));
+ if not exists(select 1 from loxada_merch.shortfall_shipping_review ss where ss.id=review2 and ss.order_id=o and ss.amount_minor=0 and ss.proposal_id is null and ss.revision=3 and ss.supersedes_id=review1) then raise exception 'corrected zero shipping policy revision missing';end if;
+ if not exists(select 1 from jsonb_array_elements(public.merch_workspace('orders')) x where x->>'id'=o::text and x->'shortfall'->'shipping_review'->>'revision'='3' and x->'shortfall'->'shipping_review'->>'can_revise'='true') then raise exception 'latest shipping review projection missing';end if;
+ if (select count(*) from loxada_merch.shortfall_shipping_review where order_id=o)<>3 then raise exception 'shipping review history not preserved';end if;
 end $$;
 select 'passed: permanent shortfall and exact item/shipping review with duplicate denial' result;
 rollback;
