@@ -58,7 +58,140 @@ begin
  perform loxada_merch.issue_replenishment_review(ad,rid);
  perform loxada_merch.decide_replenishment(ad,jsonb_build_object('id',rid,'decision','accepted','rationale','Rollback exact revised quote','budget_id',budget_key));
  if not exists(select 1 from loxada_merch.replenishment_review r where r.request_id=rid and r.source_quote_id=new_quote and r.supply_request_id=req and r.selected_option->>'quantity'='6') or not exists(select 1 from loxada_merch.quote_version_status where quote_id=new_quote and reviewable) then raise exception 'exact quote decision changed supplier terms';end if;
- if exists(select 1 from loxada_merch.procurement_intent where sku_id=sk) or exists(select 1 from loxada_merch.supplier_commitment where sku_id=sk) or (select count(*) from loxada_merch.supply_request where sku_id=sk)<>1 or exists(select 1 from loxada_link.job where operation='authority.intent' and payload->>'sku_id'=sk::text) then raise exception 'recommendation created binding or duplicate purchasing effect';end if;
+ if exists(select 1 from loxada_merch.procurement_intent where sku_id=sk)
+    or exists(select 1 from loxada_merch.supplier_commitment where sku_id=sk)
+    or (select count(*) from loxada_merch.supply_request where sku_id=sk)<>1
+    or exists(select 1 from loxada_link.job where operation='authority.intent' and payload->>'sku_id'=sk::text) then
+  raise exception 'replenishment decision created purchasing or authority before explicit review';
+ end if;
+
+ if loxada_merch.replenishment_outcome(ids[1])->>'status' is distinct from 'revision_submitted_for_review'
+    or loxada_merch.replenishment_outcome(ids[1])->>'current_quote_id' is distinct from new_quote::text
+    or loxada_merch.replenishment_outcome(ids[1])->>'commitment_id' is not null then
+  raise exception 'revision-request decision incorrectly claimed a later procurement';
+ end if;
+ if loxada_merch.replenishment_outcome(rid)->>'status' is distinct from 'awaiting_supplier_response' then
+  raise exception 'exact-quantity decision did not point to its exact quote';
+ end if;
+ if has_function_privilege('anon','loxada_merch.replenishment_outcome(uuid)','EXECUTE')
+    or has_function_privilege('authenticated','loxada_merch.replenishment_outcome(uuid)','EXECUTE')
+    or has_function_privilege('service_role','loxada_merch.replenishment_outcome(uuid)','EXECUTE') then
+  raise exception 'private replenishment outcome helper is externally executable';
+ end if;
+
+ -- The new review is the explicit human decision that permits this exact
+ -- revised quotation to enter the existing HQ-authorized procurement path.
+ it:=loxada_merch.business_command(ad,'request_quote',jsonb_build_object('id',new_quote));
+ if not exists(select 1 from loxada_link.job where operation='authority.intent' and payload->>'intent_id'=it::text) then
+  raise exception 'replenishment authority request event missing';
+ end if;
+ if loxada_merch.replenishment_outcome(rid)->>'status' is distinct from 'awaiting_headquarters_authority' then
+  raise exception 'authority request not linked to exact replenishment decision';
+ end if;
+
+ h:=gen_random_uuid();
+ select jsonb_build_object(
+   'hold_id',h,'intent_id',i.id,'version',i.version,
+   'supplier_id',i.supplier_id,'sku_id',i.sku_id,
+   'quantity',i.quantity::text,'unit_cost_minor',i.unit_cost_minor::text,
+   'amount_minor',i.amount_minor::text,'currency',i.currency,
+   'evidence_hash',i.evidence_hash,'granted_at',clock_timestamp(),
+   'expires_at',clock_timestamp()+interval '1 hour'
+ ) into grant_payload
+ from loxada_merch.procurement_intent i where i.id=it;
+ perform loxada_link.receive_grant('hq-v3-classroom',grant_payload);
+ if loxada_merch.replenishment_outcome(rid)->>'status' is distinct from 'awaiting_supplier_acceptance' then
+  raise exception 'HQ grant state not reflected';
+ end if;
+
+ perform loxada_merch.business_command(su,'supplier_accept_order',jsonb_build_object('id',new_quote));
+ if loxada_merch.replenishment_outcome(rid)->>'status' is distinct from 'ready_to_bind' then
+  raise exception 'supplier acceptance state not reflected';
+ end if;
+
+ terminal:=loxada_merch.business_command(ad,'bind_intent',jsonb_build_object('id',it));
+ if loxada_merch.business_command(ad,'bind_intent',jsonb_build_object('id',it))<>terminal then
+  raise exception 'replenishment binding replay mismatch';
+ end if;
+ select commitment_id into strict c
+ from loxada_merch.procurement_intent where id=it and state='bound';
+ if not exists(select 1 from loxada_link.job where operation='authority.terminal' and payload->>'commitment_id'=c::text) then
+  raise exception 'replenishment terminal outcome event missing';
+ end if;
+ if loxada_merch.replenishment_outcome(rid)->>'status' is distinct from 'supply_outstanding'
+    or loxada_merch.replenishment_outcome(rid)->>'commitment_id' is distinct from c::text
+    or loxada_merch.replenishment_outcome(rid)->>'commitment_quantity' is distinct from '6'
+    or loxada_merch.replenishment_outcome(rid)->>'commitment_amount_minor' is distinct from '48000' then
+  raise exception 'bound commitment does not match accepted replenishment quote';
+ end if;
+
+ p:=jsonb_build_object('id',c,'key',gen_random_uuid(),'quantity',6,'evidence','Rollback actual replenishment shipment');
+ dl:=loxada_merch.business_command(su,'submit_delivery',p);
+ if loxada_merch.business_command(su,'submit_delivery',p)<>dl then
+  raise exception 'replenishment delivery replay mismatch';
+ end if;
+ perform loxada_merch.business_command(ad,'observe_delivery',jsonb_build_object('id',dl,'quantity',6,'evidence','Rollback observed replenishment quantity'));
+ p:=jsonb_build_object('id',dl,'quantity',6,'evidence','Rollback accepted replenishment inspection','quarantined',0,'returned_to_supplier',0);
+ rc:=loxada_merch.business_command(ad,'receive_delivery',p);
+ if loxada_merch.business_command(ad,'receive_delivery',p)<>rc then
+  raise exception 'replenishment receipt replay mismatch';
+ end if;
+ select id into strict py from loxada_merch.supplier_payable
+ where receipt_id=rc and commitment_id=c and amount_minor=48000;
+ if loxada_merch.replenishment_outcome(rid)->>'status' is distinct from 'finance_outstanding'
+    or loxada_merch.replenishment_outcome(rid)->'completion'->>'accepted_quantity' is distinct from '6'
+    or loxada_merch.replenishment_outcome(rid)->'completion'->>'gross_payable_minor' is distinct from '48000'
+    or loxada_merch.replenishment_outcome(rid)->'completion'->>'outstanding_payable_minor' is distinct from '48000' then
+  raise exception 'accepted receipts/payable not linked to replenishment decision';
+ end if;
+
+ perform loxada_merch.business_command(su,'submit_invoice',jsonb_build_object('id',py,'key',inv,'invoice_ref','rollback-replenishment-'||inv,'cost',48000));
+ perform loxada_merch.business_command(ad,'configure_supplier_sandbox',jsonb_build_object('enabled',true));
+ settled:=loxada_merch.business_command(ad,'settle_supplier',jsonb_build_object('id',py));
+ if loxada_merch.business_command(ad,'settle_supplier',jsonb_build_object('id',py))<>settled
+    or not exists(select 1 from loxada_merch.supplier_settlement where id=settled and payable_id=py and amount_minor=48000) then
+  raise exception 'replenishment supplier settlement not conserved';
+ end if;
+ if loxada_merch.replenishment_outcome(rid)->>'status' is distinct from 'completion_record_pending'
+    or loxada_merch.replenishment_outcome(rid)->'completion'->>'outstanding_payable_minor' is distinct from '0'
+    or loxada_merch.replenishment_outcome(rid)->'completion'->>'residual_cash_minor' is distinct from '48000' then
+  raise exception 'settlement not linked or not reconciled';
+ end if;
+
+ v:=loxada_merch.supplier_completion_revision(c);
+ recorded:=loxada_merch.record_supplier_completion(ad,jsonb_build_object('id',c,'key',completion,'revision',v,'evidence','Rollback replenishment supply and finance reconciled'));
+ if loxada_merch.record_supplier_completion(ad,jsonb_build_object('id',c,'key',completion,'revision',v,'evidence','Rollback replenishment supply and finance reconciled'))<>recorded then
+  raise exception 'completion record replay mismatch';
+ end if;
+ j:=loxada_merch.supplier_completion_with_record(c);
+ if j->>'record_current' is distinct from 'true' then
+  raise exception 'replenishment completion record absent';
+ end if;
+ if loxada_merch.replenishment_outcome(rid)->>'status' is distinct from 'completed'
+    or loxada_merch.replenishment_outcome(rid)->'completion'->>'record_current' is distinct from 'true' then
+  raise exception 'terminal replenishment outcome not completed';
+ end if;
+
+ if not exists(
+   select 1 from jsonb_array_elements(public.merch_analytics_inputs()->'decisions') d
+   where d->>'request_id'=ids[1]::text
+     and d->'outcome'->>'status'='revision_submitted_for_review'
+     and d->'outcome'->>'current_quote_id'=new_quote::text
+     and d->'outcome'->>'commitment_id' is null
+ ) then raise exception 'analytics projection attached later commitment to the earlier revision request';end if;
+ if not exists(
+   select 1 from jsonb_array_elements(public.merch_analytics_inputs()->'decisions') d
+   where d->>'request_id'=rid::text
+     and d->'outcome'->>'status'='completed'
+     and d->'outcome'->>'current_quote_id'=new_quote::text
+     and d->'outcome'->>'commitment_id'=c::text
+     and d->'outcome'->'completion'->>'gross_payable_minor'='48000'
+ ) then raise exception 'administrator decision projection missing completed supply/finance outcome';end if;
+ if not exists(
+   select 1 from jsonb_array_elements(public.merch_analytics_inputs()->'decisions') d
+   where d->>'request_id'=ids[2]::text and d->'outcome'->>'status'='not_advanced'
+ ) then raise exception 'deferred decision incorrectly advanced';end if;
+
 end $test$;
-select 'passed: replenishment alternatives, stale policy and role denial, recorded defer/reject, accepted revision, exact replay and supplier revised quotation, no procurement commitment; current quotation inputs and buyer denial' result;
+select 'passed: replenishment decision-to-exact-revision lineage; separate fresh decision; HQ authority; supplier acceptance; binding commitment; delivery; accepted receipt; payable; invoice; settlement; completion record; replay; ACL and no-automatic-purchase boundaries' result;
 rollback;
