@@ -3,13 +3,17 @@ begin;
 do $$
 declare
  au uuid:=gen_random_uuid(); bu uuid:=gen_random_uuid(); su uuid:=gen_random_uuid();
- a uuid; b uuid; s uuid; sku uuid; authz uuid:=gen_random_uuid(); c uuid; r uuid; offer uuid; q uuid; q2 uuid; o uuid; m uuid; sh uuid; n int;
+ a uuid; b uuid; s uuid; sku uuid; prod uuid; media_id uuid:=gen_random_uuid(); authz uuid:=gen_random_uuid(); c uuid; r uuid; offer uuid; q uuid; q2 uuid; o uuid; m uuid; sh uuid; n int;
 begin
  insert into auth.users(id,aud,role,email) values(au,'authenticated','authenticated','staff-'||au||'@example.invalid'),(bu,'authenticated','authenticated','buyer-'||bu||'@example.invalid'),(su,'authenticated','authenticated','supplier-'||su||'@example.invalid');
  insert into loxada_merch.account(auth_id,role,display_name) values(au,'administrator','Lina Mercado') returning id into a;
  insert into loxada_merch.account(auth_id,role,display_name) values(bu,'buyer','Rafael Santos') returning id into b;
  insert into loxada_merch.account(auth_id,role,display_name) values(su,'wholesale_supplier','North Pier Studio') returning id into s;
- insert into loxada_merch.sku(code,name) values('NP-PRINT-A4','North Pier A4 Art Print') returning id into sku;
+ insert into loxada_merch.product(name,category,description,created_by) values('North Pier A4 Art Print','Art prints',null,a) returning id into prod;
+ insert into loxada_merch.sku(product_id,variant_label,code,name,category,description,rights_reference) values(prod,'Standard','NP-PRINT-A4','North Pier A4 Art Print','Art prints',null,'Rollback-only rights fixture') returning id into sku;
+ insert into loxada_merch.sku_rights(id,sku_id,rights_holder,evidence_ref,covered_version,territory,distribution,manufacture,promotion,restrictions,valid_from,valid_to,reviewed_by) values(gen_random_uuid(),sku,'Rollback-only rights holder','Rollback-only rights evidence','Test version','PH',true,true,true,'Test only',clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',a);
+ insert into loxada_merch.sku_specification(id,sku_id,version,specifications,measurements,evidence,reviewed_by) values(gen_random_uuid(),sku,1,'Rollback-only exact print specification','A4 size','Rollback-only reviewed specification',a);
+ insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at) values(media_id,sku,sku::text||'/'||media_id::text||'.png','Rollback-only print preview','image/png','Rollback-only reviewed media fixture',a,clock_timestamp());
  -- Authority fixture only, authenticated HQ issuance pending.
  insert into loxada_merch.authority_evidence values(authz,s,sku,2,4000,8000,'PHP',repeat('a',64),now()+interval '1 hour');
  c:=loxada_merch.bind_commitment(a,authz,sku,2,4000);
