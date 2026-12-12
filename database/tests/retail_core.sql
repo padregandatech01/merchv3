@@ -35,8 +35,8 @@ begin
  if loxada_merch.accept_checkout(b,q,'checkout-1')<>o then raise exception 'checkout replay'; end if;
  begin perform loxada_merch.accept_checkout(b,q2,'checkout-2'); raise exception 'oversold' using errcode='ZX001'; exception when sqlstate 'P0001' then null; end;
  begin perform loxada_merch.dispatch(a,o,'dispatch-before-paid'); raise exception 'unpaid dispatch accepted' using errcode='ZX001'; exception when sqlstate 'P0001' then null; end;
- begin perform loxada_merch.confirm_sandbox_charge(o,'bad-amount',29999); raise exception 'wrong amount accepted' using errcode='ZX001'; exception when sqlstate 'P0001' then null; end;
- m:=loxada_merch.confirm_sandbox_charge(o,'charge-1',30000);
+ begin perform loxada_merch.confirm_sandbox_charge(o,'checkout-1',29999); raise exception 'wrong amount accepted' using errcode='ZX001'; exception when sqlstate 'P0001' then null; end;
+ m:=loxada_merch.confirm_sandbox_charge(o,'checkout-1',30000);
  if loxada_merch.confirm_sandbox_charge(o,'charge-1',30000)<>m then raise exception 'payment replay'; end if;
  if (select count(*) from loxada_merch.money_allocation where event_id=m)<>2 or (select sum(amount_minor) from loxada_merch.money_allocation where event_id=m)<>30000 then raise exception 'wrong allocation'; end if;
  sh:=loxada_merch.dispatch(a,o,'dispatch-1');
