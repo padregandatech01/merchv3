@@ -15,6 +15,8 @@ begin
  insert into loxada_merch.stock(sku_id,on_hand) values(sku2,1);
 
  insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at) select mid,sk,sk::text||'/'||mid::text||'.png','SQL fixture','image/png','Rollback media fixture',ad,clock_timestamp() from (select gen_random_uuid() mid,sku sk union all select gen_random_uuid(),sku2) f;
+ perform loxada_merch.record_product_specification(ad,jsonb_build_object('id',sku,'key',gen_random_uuid(),'specifications','Rollback print specification','evidence','Rollback review'));
+ perform loxada_merch.record_product_specification(ad,jsonb_build_object('id',sku2,'key',gen_random_uuid(),'specifications','Rollback stand specification','evidence','Rollback review'));
  insert into loxada_merch.offer(sku_id,unit_minor,currency,effective_from) values(sku,12500,'PHP',clock_timestamp()-interval '1 minute') returning id into old_offer;
  insert into loxada_merch.offer(sku_id,unit_minor,currency,effective_from) values(sku2,20000,'PHP',clock_timestamp()-interval '1 minute') returning id into offer2;
  insert into loxada_merch.shipping_rate(postal_code,amount_minor,enabled) values('4023',5000,true) on conflict(postal_code) do update set amount_minor=5000,enabled=true;
