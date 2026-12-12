@@ -13,6 +13,7 @@ begin
   insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at) select mid,sk,sk::text||'/'||mid::text||'.png','SQL fixture','image/png','Rollback media fixture',ad,clock_timestamp() from (select gen_random_uuid() mid) f;
   insert into loxada_merch.stock(sku_id,on_hand) values(sk,4);
   insert into loxada_merch.inventory_cost_pool(sku_id,quantity,value_minor) values(sk,4,32003);
+  perform loxada_merch.record_product_specification(ad,jsonb_build_object('id',sk,'key',gen_random_uuid(),'specifications','Rollback exact item specification','evidence','Rollback review'));
   insert into loxada_merch.offer(sku_id,unit_minor,currency,effective_from) values(sk,12500,'PHP',now()-interval '1 day') returning id into off;
   insert into loxada_merch.quote(buyer_id,offer_id,quantity,unit_minor,shipping_minor,delivery_snapshot,expires_at) values(bu,off,4,12500,0,snap,now()+interval '1 day') returning id into qt;
   insert into loxada_merch.customer_order(quote_id,buyer_id,operation_key,expires_at,shipping_minor,total_minor,currency,delivery_snapshot,state,customer_terms_id) values(qt,bu,gen_random_uuid()::text,now()+interval '1 day',0,50000,'PHP',snap,case when mode='return' then 'delivered' else 'partially_delivered' end,loxada_merch.current_customer_terms()) returning id into o;
