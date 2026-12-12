@@ -29,6 +29,8 @@ begin
   review0:=loxada_merch.issue_replenishment_review(ad,rid);
   if review0->>'review_id' is distinct from rid::text or review0->'recommendation'->>'gap_units' is distinct from '6' or not exists(select 1 from jsonb_array_elements(review0->'recommendation'->'options') a where a->>'budget_id'=budget_key::text and a->>'quantity'='6') or exists(select 1 from jsonb_array_elements(review0->'recommendation'->'options') a where (a->>'quantity')::bigint<0) then raise exception 'recommendation mismatch: %',review0;end if;
  end loop;
+ perform set_config('request.jwt.claims',(select jsonb_build_object('sub',a.auth_id,'session_id',s.id,'role','authenticated','is_anonymous',false)::text from loxada_merch.account a join auth.sessions s on s.user_id=a.auth_id where a.id=ad and s.created_at>=a.session_valid_after and (s.not_after is null or s.not_after>statement_timestamp()) order by s.created_at desc limit 1),true);
+ if not exists(select 1 from jsonb_array_elements(public.merch_analytics_inputs()->'quotes') x where x->>'id'=qt::text) then raise exception 'current quote absent from analytics inputs';end if;
  decision0:=jsonb_build_object('id',ids[1],'decision','accepted','rationale','Rollback demand and cost review','budget_id',budget_key,'terms','Rollback request revised exact quantity');
  denied:=false;begin perform loxada_merch.decide_replenishment(bu,decision0);exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'buyer can decide';end if;
  update loxada_merch.replenishment_policy set safety_units=1 where sku_id=sk;
@@ -40,7 +42,13 @@ begin
  if not exists(select 1 from loxada_merch.replenishment_review r where r.request_id=ids[1] and r.supply_request_id=req and r.selected_option->>'quantity'='6' and r.decision='accepted') or not exists(select 1 from loxada_merch.quote_negotiation_event e where e.id=ids[1] and e.quote_id=qt and e.action='counter_quote' and e.evidence like 'Requested quantity: 6 units.%') or exists(select 1 from loxada_merch.quote_version_status where quote_id=qt and reviewable) then raise exception 'revision linkage missing';end if;
  denied:=false;begin perform loxada_merch.decide_replenishment(ad,decision0||jsonb_build_object('rationale','changed'));exception when raise_exception then if sqlerrm='replenishment decision already recorded' then denied:=true;else raise;end if;end;if not denied then raise exception 'decision rewritten';end if;
  denied:=false;begin perform loxada_merch.decide_replenishment(ad,decision0||jsonb_build_object('id',ids[4]));exception when raise_exception then if sqlerrm='quotation already linked to a replenishment decision' then denied:=true;else raise;end if;end;if not denied then raise exception 'duplicate quote decision';end if;
+ if exists(select 1 from jsonb_array_elements(public.merch_analytics_inputs()->'quotes') x where x->>'id'=qt::text) then raise exception 'countered quote is selectable in analytics';end if;
  perform loxada_merch.business_command(su,'submit_quote',quote_payload||jsonb_build_object('key',new_quote,'quantity',6,'revision',qt,'revision_event',ids[1]));
+ if not exists(select 1 from jsonb_array_elements(public.merch_analytics_inputs()->'quotes') x where x->>'id'=new_quote::text) or exists(select 1 from jsonb_array_elements(public.merch_analytics_inputs()->'quotes') x where x->>'id'=qt::text) then raise exception 'revised/current quote projection mismatch';end if;
+ perform set_config('request.jwt.claims',(select jsonb_build_object('sub',a.auth_id,'session_id',s.id,'role','authenticated','is_anonymous',false)::text from loxada_merch.account a join auth.sessions s on s.user_id=a.auth_id where a.id=bu and s.created_at>=a.session_valid_after and (s.not_after is null or s.not_after>statement_timestamp()) order by s.created_at desc limit 1),true);
+ denied:=false;begin perform public.merch_analytics_inputs();exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'buyer can read admin analytics inputs';end if;
+ perform set_config('request.jwt.claims',(select jsonb_build_object('sub',a.auth_id,'session_id',s.id,'role','authenticated','is_anonymous',false)::text from loxada_merch.account a join auth.sessions s on s.user_id=a.auth_id where a.id=ad and s.created_at>=a.session_valid_after and (s.not_after is null or s.not_after>statement_timestamp()) order by s.created_at desc limit 1),true);
+
  if not exists(select 1 from loxada_merch.quote_version_status where quote_id=new_quote and reviewable) then raise exception 'supplier revision not reviewable';end if;
  query0:=query0||jsonb_build_object('quote_id',new_quote);
  rid:=gen_random_uuid();
@@ -52,5 +60,5 @@ begin
  if not exists(select 1 from loxada_merch.replenishment_review r where r.request_id=rid and r.source_quote_id=new_quote and r.supply_request_id=req and r.selected_option->>'quantity'='6') or not exists(select 1 from loxada_merch.quote_version_status where quote_id=new_quote and reviewable) then raise exception 'exact quote decision changed supplier terms';end if;
  if exists(select 1 from loxada_merch.procurement_intent where sku_id=sk) or exists(select 1 from loxada_merch.supplier_commitment where sku_id=sk) or (select count(*) from loxada_merch.supply_request where sku_id=sk)<>1 or exists(select 1 from loxada_link.job where operation='authority.intent' and payload->>'sku_id'=sk::text) then raise exception 'recommendation created binding or duplicate purchasing effect';end if;
 end $test$;
-select 'passed: replenishment alternatives, stale policy and role denial, recorded defer/reject, accepted revision, exact replay and supplier revised quotation, no procurement commitment' result;
+select 'passed: replenishment alternatives, stale policy and role denial, recorded defer/reject, accepted revision, exact replay and supplier revised quotation, no procurement commitment; current quotation inputs and buyer denial' result;
 rollback;
