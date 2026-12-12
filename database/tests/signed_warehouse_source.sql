@@ -3,21 +3,13 @@ begin;
 do $$
 declare
  au uuid:=gen_random_uuid(); bu uuid:=gen_random_uuid(); su uuid:=gen_random_uuid();
- a uuid; b uuid; s uuid; pr uuid; sku uuid; authz uuid:=gen_random_uuid(); c uuid; r uuid; offer uuid; q uuid; q2 uuid; o uuid; m uuid; sh uuid; media_id uuid; n int;
+ a uuid; b uuid; s uuid; sku uuid; authz uuid:=gen_random_uuid(); c uuid; r uuid; offer uuid; q uuid; q2 uuid; o uuid; m uuid; sh uuid; n int;
 begin
  insert into auth.users(id,aud,role,email) values(au,'authenticated','authenticated','staff-'||au||'@example.invalid'),(bu,'authenticated','authenticated','buyer-'||bu||'@example.invalid'),(su,'authenticated','authenticated','supplier-'||su||'@example.invalid');
  insert into loxada_merch.account(auth_id,role,display_name) values(au,'administrator','Lina Mercado') returning id into a;
  insert into loxada_merch.account(auth_id,role,display_name) values(bu,'buyer','Rafael Santos') returning id into b;
  insert into loxada_merch.account(auth_id,role,display_name) values(su,'wholesale_supplier','North Pier Studio') returning id into s;
- insert into loxada_merch.product(name,category,description,created_by) values('North Pier A4 Art Print','Art prints','Rollback warehouse source fixture',a) returning id into pr;
- insert into loxada_merch.sku(product_id,code,name,variant_label) values(pr,'NP-PRINT-A4','North Pier A4 Art Print','A4') returning id into sku;
- insert into loxada_merch.sku_rights(id,sku_id,rights_holder,evidence_ref,covered_version,territory,distribution,manufacture,promotion,restrictions,valid_from,valid_to,reviewed_by)
- values(gen_random_uuid(),sku,'North Pier Studio','Rollback rights evidence','A4','PH',true,true,true,'Test only',clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',a);
- insert into loxada_merch.sku_specification(id,sku_id,version,specifications,measurements,evidence,reviewed_by)
- values(gen_random_uuid(),sku,1,'A4 archival art print','210 x 297 mm','Rollback reviewed specification',a);
- media_id:=gen_random_uuid();
- insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at)
- values(media_id,sku,sku::text||'/'||media_id::text||'.png','Rollback reviewed art print','image/png','Rollback reviewed media evidence',a,clock_timestamp());
+ insert into loxada_merch.sku(code,name) values('NP-PRINT-A4','North Pier A4 Art Print') returning id into sku;
  -- Authority fixture only, authenticated HQ issuance pending.
  insert into loxada_merch.authority_evidence values(authz,s,sku,2,4000,8000,'PHP',repeat('a',64),now()+interval '1 hour');
  c:=loxada_merch.bind_commitment(a,authz,sku,2,4000);
@@ -26,8 +18,6 @@ begin
  if loxada_merch.accept_receipt(a,c,'receipt-1',2)<>r then raise exception 'receipt replay'; end if;
  begin perform loxada_merch.accept_receipt(a,c,'receipt-extra',1); raise exception 'overreceipt accepted' using errcode='ZX001'; exception when sqlstate 'P0001' then null; end;
  insert into loxada_merch.offer(sku_id,unit_minor,currency,effective_from) values(sku,12500,'PHP',now()-interval '1 hour') returning id into offer;
- perform loxada_link.receive_customer_terms('hq-v3-classroom',p0||jsonb_build_object('terms_hash',encode(sha256(convert_to(p0::text,'UTF8')),'hex')))
- from (select jsonb_build_object('terms_id',gen_random_uuid(),'revision',1,'sections',jsonb_build_object('cancellation','Rollback cancellation','returns','Rollback returns','replacements','Rollback replacements','refunds','Rollback refunds','delivery','Rollback delivery','warranty','Rollback warranty'),'routine_cancel_window',null,'sales_allowed',true) p0) fixture;
  insert into loxada_merch.quote(buyer_id,offer_id,quantity,unit_minor,shipping_minor,delivery_snapshot,expires_at)
  values(b,offer,2,12500,5000,'{"recipient":"Rafael Santos","address":"14 Sampaguita Street, San Pedro, Laguna","postal_code":"4023"}',now()+interval '10 minutes') returning id into q;
  insert into loxada_merch.quote(buyer_id,offer_id,quantity,unit_minor,shipping_minor,delivery_snapshot,expires_at)
