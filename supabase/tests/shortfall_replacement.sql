@@ -1,0 +1,88 @@
+begin;
+do $$
+declare a record; b record; sku uuid; offer uuid; q uuid:=gen_random_uuid(); o uuid; m uuid; cs uuid:=gen_random_uuid(); case_key uuid; blocked boolean:=false;line_key uuid;shortfall_line_key uuid;ret uuid:=gen_random_uuid();proposal uuid:=gen_random_uuid();replacement_key uuid:=gen_random_uuid();receipt_key uuid:=gen_random_uuid();review_key uuid:=gen_random_uuid();
+begin
+ -- Rollback-only validated customer terms fixture; no commercial policy created.
+ perform loxada_link.receive_customer_terms('hq-v3-classroom',p||jsonb_build_object('terms_hash',encode(sha256(convert_to(p::text,'UTF8')),'hex'))) from (select jsonb_build_object('terms_id',gen_random_uuid(),'revision',1,'sections',jsonb_build_object('cancellation','Rollback cancellation','returns','Rollback returns','replacements','Rollback replacements','refunds','Rollback refunds','delivery','Rollback delivery','warranty','Rollback warranty'),'routine_cancel_window',null,'sales_allowed',true) p) fixture;
+ select ac.auth_id,ss.id sid into strict a from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='administrator';
+ select ac.auth_id,ss.id sid into strict b from loxada_merch.account ac join lateral (select id from auth.sessions where user_id=ac.auth_id and created_at>=ac.session_valid_after and (not_after is null or not_after>now()) order by created_at desc limit 1) ss on true where ac.role='buyer';
+ -- Rollback-only stock fixture, not a real receipt or supplier commitment.
+ with pp as (insert into loxada_merch.product(name,category,description,created_by) values('Original art print','Art prints',null,(select id from loxada_merch.account where role='administrator' limit 1)) returning id) insert into loxada_merch.sku(product_id,variant_label,code,name,category,description,rights_reference) select id,'Standard','rollback-'||gen_random_uuid(),'Original art print','Art prints',null,'test fixture' from pp returning id into sku;
+ insert into loxada_merch.sku_rights(id,sku_id,rights_holder,evidence_ref,covered_version,territory,distribution,manufacture,promotion,restrictions,valid_from,valid_to,reviewed_by) values(gen_random_uuid(),sku,'Rollback fixture only','Rollback-only rights evidence','Test version','PH',true,true,true,'Test only',clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',(select id from loxada_merch.account where role='administrator' limit 1));
+ insert into loxada_merch.stock(sku_id,on_hand) values(sku,3);
+ insert into loxada_merch.inventory_cost_pool(sku_id,quantity,value_minor) values(sku,3,24000);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
+ -- SQL-only reviewed media fixture; rolled back; not a real upload or storage-byte assertion.
+ perform public.merch_command('record_product_specification',jsonb_build_object('id',sku,'key',gen_random_uuid(),'specifications','Rollback reviewed print specification','measurements','20 x 30 cm','evidence','Rollback review of exact variant'));
+ insert into loxada_merch.product_media(id,sku_id,object_path,alt_text,mime_type,asset_evidence,created_by,published_at)
+ select mid,sku,sku::text||'/'||mid::text||'.png','SQL fixture','image/png','Rollback-only media readiness fixture',(select id from loxada_merch.account where role='administrator' limit 1),clock_timestamp() from (select gen_random_uuid() mid) f;
+ offer:=public.merch_command('publish_offer',jsonb_build_object('id',sku,'cost',12500));
+ perform public.merch_checkout_command('set_shipping','{"postal_code":"4023","cost":5000}');
+ perform public.merch_checkout_command('configure_checkout','{"enabled":true,"reservation_minutes":15,"quote_minutes":10}');
+ if public.merch_checkout_view()->>'enabled'<>'true' then raise exception 'configuration missing';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ perform public.merch_checkout_command('prepare_quote',jsonb_build_object('key',q,'id',offer,'quantity',2,'postal_code','4023','recipient','Classroom buyer','address','Classroom address fixture'));
+ if not exists(select 1 from jsonb_array_elements(public.merch_checkout_view()->'quotes') x where x->>'id'=q::text and x->>'total_minor'='30000') then raise exception 'quote total incorrect';end if;
+ o:=public.merch_checkout_command('place_order',jsonb_build_object('id',q,'terms_id',loxada_merch.current_customer_terms()));
+ if public.merch_checkout_command('place_order',jsonb_build_object('id',q,'terms_id',loxada_merch.current_customer_terms()))<>o then raise exception 'checkout replay';end if;
+ if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=2 and reserved=2 and allocated=0) then raise exception 'stock reservation';end if;
+ m:=public.merch_checkout_command('classroom_payment',jsonb_build_object('id',o));
+ if public.merch_checkout_command('classroom_payment',jsonb_build_object('id',o))<>m then raise exception 'payment replay';end if;
+ if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=2 and reserved=0 and allocated=2) then raise exception 'stock allocation';end if;
+ if (select sum(amount_minor) from loxada_merch.money_allocation where event_id=m)<>30000 then raise exception 'allocation mismatch';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
+ perform public.merch_prepare_fulfillment('record_pick',jsonb_build_object('id',o,'line',l.id,'quantity',l.quantity,'evidence','Rollback picked')) from loxada_merch.order_line l where l.order_id=o;
+ perform public.merch_prepare_fulfillment('record_pack',jsonb_build_object('id',o,'line',l.id,'quantity',l.quantity,'evidence','Rollback packed')) from loxada_merch.order_line l where l.order_id=o;
+ perform public.merch_command('dispatch',jsonb_build_object('id',o,'evidence','rollback-only carrier reference'));
+ select id into strict line_key from loxada_merch.order_line where order_id=o;
+ perform public.merch_record_delivery_observation(jsonb_build_object('id',o,'key',ret,'line',line_key,'quantity',1,'evidence','Rollback physical partial receipt'));
+ if not loxada_merch.has_delivery_discrepancy(o) then raise exception 'missing discrepancy';end if;
+ blocked:=false;begin perform public.merch_command('deliver',jsonb_build_object('id',o,'evidence','Premature full receipt'));exception when raise_exception then blocked:=true;end;
+ if not blocked or exists(select 1 from loxada_merch.outbox e join loxada_merch.shipment_line sl on sl.id=e.entity_id where sl.order_line_id=line_key and e.event_type='sale.line.fulfilled') then raise exception 'false full sale';end if;
+ if not exists(select 1 from jsonb_array_elements(public.merch_workspace('orders')) x where x->>'id'=o::text and x->>'delivery_discrepancy'='true') then raise exception 'missing order observation';end if;
+ perform public.merch_shortfall_command('record_permanent_shortfall',jsonb_build_object('id',o,'key',cs,'evidence','Rollback-only carrier discrepancy evidence and approved remedy policy'));
+ if not exists(select 1 from loxada_merch.delivery_shortfall_line where order_id=o and received_quantity=1 and missing_quantity=1 and received_minor=12500 and missing_minor=12500 and received_cost_minor=8000 and missing_cost_minor=8000) then raise exception 'shortfall allocation mismatch';end if;
+ blocked:=false;begin perform public.merch_record_delivery_observation(jsonb_build_object('id',o,'key',proposal,'line',line_key,'quantity',2,'evidence','changed outcome'));exception when raise_exception then blocked:=true;end;
+ if not blocked then raise exception 'frozen receipt changed';end if;
+ shortfall_line_key:=(select shipment_line_id from loxada_merch.delivery_shortfall_line where order_id=o);
+ case_key:=(select case_id from loxada_merch.delivery_shortfall where order_id=o);
+ if shortfall_line_key is null or case_key is null then raise exception 'shortfall line or case missing';end if;
+ blocked:=false;begin perform public.merch_replacement_command('request_shortfall_replacement',jsonb_build_object('id',shortfall_line_key,'key',gen_random_uuid(),'quantity',1,'evidence','Unauthorized administrator request'));exception when insufficient_privilege then blocked:=true;end;
+ if not blocked then raise exception 'administrator impersonated buyer replacement request';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ blocked:=false;begin perform public.merch_replacement_command('request_shortfall_replacement',jsonb_build_object('id',shortfall_line_key,'key',gen_random_uuid(),'quantity',2,'evidence','Wrong quantity'));exception when raise_exception then blocked:=true;end;
+ if not blocked then raise exception 'replacement exceeded frozen missing quantity';end if;
+ if public.merch_replacement_command('request_shortfall_replacement',jsonb_build_object('id',shortfall_line_key,'key',replacement_key,'quantity',1,'evidence','Buyer requests same-item replacement for the one missing unit'))<>replacement_key then raise exception 'shortfall replacement request replay';end if;
+ if not exists(select 1 from loxada_merch.replacement where id=replacement_key and return_id is null and shortfall_line_id=shortfall_line_key and state='requested' and quantity=1) then raise exception 'shortfall replacement request not recorded';end if;
+ blocked:=false;begin perform public.merch_replacement_command('offer_shortfall_replacement',jsonb_build_object('id',replacement_key,'key',gen_random_uuid(),'quantity',1,'evidence','Buyer cannot issue administrator offer'));exception when insufficient_privilege then blocked:=true;end;
+ if not blocked then raise exception 'buyer impersonated administrator offer';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
+ if public.merch_replacement_command('offer_shortfall_replacement',jsonb_build_object('id',replacement_key,'key',gen_random_uuid(),'quantity',1,'evidence','Current replacement policy permits same-item remedy; exact stock verified'))<>replacement_key then raise exception 'shortfall replacement offer missing';end if;
+ if not exists(select 1 from loxada_merch.replacement_step where replacement_id=replacement_key and action='offer' and quantity=1) then raise exception 'replacement offer evidence missing';end if;
+ blocked:=false;begin perform public.merch_shortfall_command('propose_shortfall_refund',jsonb_build_object('id',o,'key',proposal,'line',shortfall_line_key,'evidence','Conflicting refund while replacement active'));exception when raise_exception then blocked:=true;end;
+ if not blocked then raise exception 'duplicate refund allowed while replacement active';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ perform public.merch_replacement_command('accept',jsonb_build_object('id',replacement_key,'evidence','Buyer accepts the exact no-charge same-item replacement'));
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',a.auth_id,'session_id',a.sid,'role','authenticated')::text,true);
+ perform public.merch_replacement_command('allocate',jsonb_build_object('id',replacement_key,'evidence','Exact available replacement stock allocated'));
+ perform public.merch_replacement_command('pick',jsonb_build_object('id',replacement_key,'quantity',1,'evidence','Exact replacement unit picked'));
+ perform public.merch_replacement_command('pack',jsonb_build_object('id',replacement_key,'quantity',1,'evidence','Exact replacement unit packed'));
+ perform public.merch_replacement_command('dispatch',jsonb_build_object('id',replacement_key,'evidence','Replacement dispatch evidence'));
+ perform public.merch_replacement_command('record_replacement_receipt',jsonb_build_object('id',replacement_key,'key',receipt_key,'quantity',1,'evidence','Buyer received the exact replacement unit'));
+ if not exists(select 1 from loxada_merch.replacement where id=replacement_key and state='delivered') or not exists(select 1 from loxada_merch.replacement_receipt where replacement_id=replacement_key and received_quantity=1) then raise exception 'replacement delivery not confirmed';end if;
+ if loxada_merch.replacement_case_ready(case_key) then raise exception 'replacement case closed before shortfall reconciliation';end if;
+ if not exists(select 1 from loxada_merch.stock where sku_id=sku and on_hand=0 and allocated=0 and reserved=0) or not exists(select 1 from loxada_merch.inventory_cost_pool where sku_id=sku and quantity=0 and value_minor=0) then raise exception 'replacement stock/cost not conserved';end if;
+ if (select count(*) from loxada_merch.stock_movement where replacement_id=replacement_key)<>1 then raise exception 'replacement inventory movement missing';end if;
+ if (select count(*) from loxada_merch.money_event where order_id=o)<>1 or exists(select 1 from loxada_merch.refund_proposal where case_id=case_key) or exists(select 1 from loxada_merch.outbox where event_type='sale.line.fulfilled') then raise exception 'replacement created a new charge, refund or sale';end if;
+ if not exists(select 1 from jsonb_array_elements(public.merch_workspace('orders')) x where x->>'id'=o::text and x->'shortfall'->'lines'->0->>'replacement_delivered'='true') then raise exception 'replacement status missing from order workspace';end if;
+ perform public.merch_shortfall_command('review_shortfall_shipping',jsonb_build_object('id',o,'key',review_key,'cost',0,'evidence','Rollback-only no additional shipping refund under published policy'));
+ perform public.merch_shortfall_command('complete_permanent_shortfall',jsonb_build_object('id',o,'evidence','Missing unit replaced, shipping policy assessed and physical/financial records reconciled'));
+ if not exists(select 1 from loxada_merch.delivery_shortfall where order_id=o and completed_at is not null) or not exists(select 1 from loxada_merch.customer_case where id=case_key and state='awaiting_customer') or not loxada_merch.replacement_case_ready(case_key) then raise exception 'replacement shortfall not ready for buyer acknowledgement';end if;
+ if not exists(select 1 from loxada_merch.outbox where event_type='shipment.line.shortfall_resolved' and payload->>'replacement_key'=replacement_key::text and payload->>'replacement_quantity'='1') then raise exception 'replacement outcome missing from shortfall event';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b.auth_id,'session_id',b.sid,'role','authenticated')::text,true);
+ perform public.merch_replacement_command('resolve_replacement_case',jsonb_build_object('id',case_key));
+ if not exists(select 1 from loxada_merch.customer_case where id=case_key and state='resolved') or not exists(select 1 from loxada_merch.replacement_case_resolution where case_id=case_key and buyer_id=(select id from loxada_merch.account where role='buyer')) then raise exception 'buyer did not acknowledge completed replacement remedy';end if;
+
+end $$;
+select 'passed: frozen permanent shortfall, exact value/cost allocation, missing unit refund proposal, premature closure denied' result;
+rollback;
