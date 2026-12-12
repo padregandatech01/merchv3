@@ -55,3 +55,23 @@ export async function decideReplenishment(_state:SetupState,form:FormData):Promi
  revalidatePath("/account/business");return {notice:p.decision==="accepted"?"Decision recorded in procurement context. Review the existing quotation or requested revision before seeking authority. No commitment has been made.":"Decision and its rationale recorded."};
  }catch{return {error:"Unable to record the decision."};}
 }
+
+export type EvaluationState={notice?:string;error?:string};
+export async function evaluateForecast(_state:EvaluationState,form:FormData):Promise<EvaluationState>{
+ try{
+  const c=await createClient();const {data,error}=await c.auth.getUser();
+  if(error||!data.user||data.user.is_anonymous||!data.user.email_confirmed_at||(await readCurrentAccount(c))?.role!=="administrator")return {error:"Administrator access required."};
+  const forecast=String(form.get("forecast")??""),revision=String(form.get("revision")??"");
+  if(!forecast||!revision)return {error:"Select a reconciled revision of the completed forecast week."};
+  const prepared=await c.rpc("merch_prepare_forecast_evaluation",{p_forecast:forecast,p_revision:revision});
+  if(prepared.error||!prepared.data)return {error:"The forecast or actual reporting revision is not eligible for evaluation."};
+  const packet=prepared.data as Packet&{request_id:string};
+  const signed=await sendPacket(packet);
+  const finished=await c.rpc("merch_analytics_finish",{p_request:packet.request_id,p_attempt:packet.attempt_id,p_raw:signed.raw,p_mac:signed.mac});
+  if(finished.error||finished.data?.status!=="accepted")return {error:"Headquarters did not return a verified actual report."};
+  const result=await c.rpc("merch_record_forecast_evaluation",{p_forecast:forecast,p_revision:revision,p_actual:packet.request_id});
+  if(result.error)return {error:"Actual evidence did not match the forecast scope or revision. No evaluation was recorded."};
+  revalidatePath("/account/business");
+  return {notice:`Recorded: ${result.data.delivered_units} delivered units, absolute error ${result.data.absolute_error} units.`};
+ }catch{return {error:"Verified forecast evaluation is unavailable. No actual outcome was assumed."};}
+}
