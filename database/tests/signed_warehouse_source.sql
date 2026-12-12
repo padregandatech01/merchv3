@@ -26,6 +26,8 @@ begin
  if loxada_merch.accept_receipt(a,c,'receipt-1',2)<>r then raise exception 'receipt replay'; end if;
  begin perform loxada_merch.accept_receipt(a,c,'receipt-extra',1); raise exception 'overreceipt accepted' using errcode='ZX001'; exception when sqlstate 'P0001' then null; end;
  insert into loxada_merch.offer(sku_id,unit_minor,currency,effective_from) values(sku,12500,'PHP',now()-interval '1 hour') returning id into offer;
+ perform loxada_link.receive_customer_terms('hq-v3-classroom',p0||jsonb_build_object('terms_hash',encode(sha256(convert_to(p0::text,'UTF8')),'hex')))
+ from (select jsonb_build_object('terms_id',gen_random_uuid(),'revision',1,'sections',jsonb_build_object('cancellation','Rollback cancellation','returns','Rollback returns','replacements','Rollback replacements','refunds','Rollback refunds','delivery','Rollback delivery','warranty','Rollback warranty'),'routine_cancel_window',null,'sales_allowed',true) p0) fixture;
  insert into loxada_merch.quote(buyer_id,offer_id,quantity,unit_minor,shipping_minor,delivery_snapshot,expires_at)
  values(b,offer,2,12500,5000,'{"recipient":"Rafael Santos","address":"14 Sampaguita Street, San Pedro, Laguna","postal_code":"4023"}',now()+interval '10 minutes') returning id into q;
  insert into loxada_merch.quote(buyer_id,offer_id,quantity,unit_minor,shipping_minor,delivery_snapshot,expires_at)
